@@ -79,12 +79,16 @@ Chaque exécution ajoute une ligne à `results/resultats.csv`.
 | `pcg/train.py` | entraînement et métriques (MAcc, sensibilité, spécificité, AUC) |
 | `pcg/predire.py` | prédiction à partir d'un fichier .wav |
 | `pcg/rapport.py`, `pcg/figures.py` | tableaux et schémas des résultats |
+| `pcg/cout.py` | taille, MACs/FLOPs, mémoire, temps d'inférence des quatre réseaux (figure 6) |
+| `pcg/analyse.py` | calcul par couche (figure 7) et tests statistiques appariés (figure 8) |
+| `pcg/metriques.py` | matrice de confusion, AUPRC, IC bootstrap en LODO et test des fenêtres sur le modèle final (figure 10) |
+| `pcg/litterature.py` | scores publiés selon le protocole, comparés aux nôtres (figure 9) |
 | `pcg/variantes.py` | deux variantes d'entraînement testées (augmentation, adversaire) |
 | `tests/` | tests |
 | `scripts/` | séries d'entraînements (comparaison, variantes) |
 | `results/` | résultats (`resultats.csv`, `rapport_*.csv`), figures et prédictions |
 | `models/` | modèle livré et poids des entraînements de comparaison |
-| `docs/DECISIONS.docx` | les choix faits, leurs raisons et les essais |
+| `docs/rapport.docx` | **le rapport unique** : choix et raisons, résultats, coût de déploiement, comparaison avec la littérature |
 
 ## Ce qui a été fait
 
@@ -106,7 +110,7 @@ Moyenne sur 3 graines, calcul par enregistrement.
 | Une base entière en test (LODO) | 0,642 | 0,687 | 0,597 | 0,709 |
 
 Le score en plis aléatoires est optimiste : la base ne fournit pas d'identifiant patient, donc un même patient peut être à la fois dans le train et dans le test.
-Le LODO est la mesure honnête : le modèle de départ y était au hasard (0,506), la normalisation par enregistrement le fait passer à 0,642.
+Le LODO est la mesure de référence : le modèle de départ y était au hasard (0,506), la normalisation par enregistrement le fait passer à 0,642.
 Les organisateurs du challenge obtiennent 0,59 avec ce découpage.
 
 **Comparaison des réseaux** (même procédure pour tous) :
@@ -116,9 +120,26 @@ Les organisateurs du challenge obtiennent 0,59 avec ce découpage.
 | **TC-ResNet8** | 25 056 | 0,818 | **0,642** | 0,709 |
 | Deng (CRNN) | 38 193 | 0,808 | 0,585 | 0,644 |
 | Noman (CNN 2D) | 23 473 | 0,791 | 0,589 | 0,655 |
-| Rubin (CNN 2D) | 9 361 | 0,581 | 0,543 | 0,561 |
+| Rubin (CNN 2D), pas 3e-4 | 9 361 | 0,723 | 0,570 | 0,588 |
 
-En LODO, TC-ResNet8 gagne 17 fois sur 18 contre Deng et Noman, avec 4 à 5 fois moins de calcul. Rubin n'a pas convergé dans plusieurs entraînements : son score reflète l'entraînement, pas l'architecture. Détail dans `docs/DECISIONS.docx` et `results/figures/`.
+En LODO, TC-ResNet8 gagne sur chacune des 6 bases contre Deng et Noman (écart moyen +0,05), avec 4 à 5 fois moins de calcul ; une fois corrigée pour trois comparaisons, la différence n'est pas significative à 5 % (p corrigé = 0,09). Rubin, ré-entraîné avec un pas d'apprentissage de 3e-4 (choisi sur la validation ; avec 1e-3 il s'effondrait), est le seul réseau moins coûteux que TC-ResNet8 (0,21 M de MACs) mais perd 0,07 de MAcc en LODO. Détail dans `docs/rapport.docx` et `results/figures/`.
+
+## Justification de TC-ResNet8 : coût, statistiques, littérature
+
+Réponse au retour de l'enseignant, détaillée dans **`docs/rapport.docx`** (sections 5 à 7).
+`bash scripts/lancer_cout.sh` régénère les mesures, tests et figures sans réentraîner.
+
+| Question | Réponse | Où |
+|---|---|---|
+| Taille et paramètres | 25 056 paramètres, ≈ 24,5 Ko en int8 (98 Ko en fp32) | `results/cout_modeles.csv` |
+| FLOPs | 0,43 M MACs = 0,86 M FLOPs, 4 à 5 fois moins que Deng et Noman ; recoupé avec `torch.utils.flop_counter` | figure 6 |
+| Mémoire vive | ≈ 1,7 Ko d'activations (int8), contre 8 à 16 Ko pour les réseaux 2D | `cout_modeles.csv` |
+| Temps d'inférence | 0,15 ms par fenêtre (lot de 64, PC, un thread), 3,5 à 4 fois plus vite que Deng et Noman ; en lot de 1 (≈ 1,3 ms) l'écart disparaît (temps dominé par Python). Temps de PC, pas de carte | figure 6 |
+| D'où vient le calcul | Deux couches 2D de Deng et Noman pèsent plus que tout TC-ResNet8 | figure 7 |
+| L'avantage est-il réel ? | LODO : 6 bases sur 6, écart +0,05, Wilcoxon p = 0,031 (p = 0,06 après Bonferroni, donc pas significatif à 5 %). Plis aléatoires : pas de différence significative. Conclusion : précision comparable ou meilleure pour un coût bien moindre | `results/tests_appaires.csv`, figure 8 |
+| Littérature | Dix articles lus (Clifford, Potes, Rubin, Nilanon, Langley, Noman, Choi, et les récents Ji 2024, Werner 2024, Hassanuzzaman 2025) ; Deng exclu (texte inaccessible). Même protocole que Clifford : LODO 0,642 contre 0,59 pour l'algorithme d'exemple. ≈ 25 K paramètres contre ≈ 12,4 M pour le CNN de Rubin sur la même entrée | `results/litterature.csv`, figure 9 |
+
+Limites : temps mesurés sur PC uniquement ; comparaison avec les articles limitée à 2016-2020 et qualitative (protocoles différents).
 
 ## Limites
 

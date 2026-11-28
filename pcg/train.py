@@ -72,7 +72,7 @@ def evaluer(modele, X, ids, label):
     return metriques(label[p.index].to_numpy(), p.to_numpy()), p
 
 
-def ajuster(Xtr, ytr, wtr, Xva, idva, label, reseau="tcresnet8", aug=False, adv=0.0, btr=None):
+def ajuster(Xtr, ytr, wtr, Xva, idva, label, reseau="tcresnet8", aug=False, adv=0.0, btr=None, lr=LR):
     """Entraîne un réseau (voir modele.RESEAUX) avec arrêt anticipé. Renvoie (modèle, meilleur MAcc validation).
 
     Deux options pour essayer d'améliorer le LODO (désactivées par défaut, le résultat de référence ne change pas) :
@@ -87,7 +87,7 @@ def ajuster(Xtr, ytr, wtr, Xva, idva, label, reseau="tcresnet8", aug=False, adv=
     if adv > 0:
         tete = torch.nn.Linear(modele.sortie.in_features, int(btr.max()) + 1).to(DEV)
         params += list(tete.parameters())
-    opt = torch.optim.Adam(params, lr=LR, weight_decay=WD)
+    opt = torch.optim.Adam(params, lr=lr, weight_decay=WD)
     meilleur, etat, attente = -1, None, 0
     for ep in range(EPOQUES):
         modele.train()
@@ -117,7 +117,7 @@ def ajuster(Xtr, ytr, wtr, Xva, idva, label, reseau="tcresnet8", aug=False, adv=
     return modele, meilleur
 
 
-def entrainer(pli, graine=0, duree=DUREE, sauver=True, reseau="tcresnet8", aug=False, adv=0.0):
+def entrainer(pli, graine=0, duree=DUREE, sauver=True, reseau="tcresnet8", aug=False, adv=0.0, lr=LR):
     """Entraîne et teste sur un pli. Renvoie une ligne de résultats ; sauvegarde les poids et les prédictions.
     Tous les réseaux passent par exactement les mêmes données, normalisations, poids, optimiseur et arrêt anticipé."""
     if adv > 0 and reseau != "tcresnet8":
@@ -150,11 +150,11 @@ def entrainer(pli, graine=0, duree=DUREE, sauver=True, reseau="tcresnet8", aug=F
     ytr = torch.from_numpy((ytr == 1).astype(np.float32)).to(DEV)  # 1 = anormal, 0 = normal
 
     bases_train = torch.from_numpy(np.unique(btr, return_inverse=True)[1]).long().to(DEV)  # indice de la base de chaque fenêtre
-    modele, meilleur = ajuster(Xtr, ytr, wtr, Xva, idva, label, reseau, aug, adv, bases_train)
+    modele, meilleur = ajuster(Xtr, ytr, wtr, Xva, idva, label, reseau, aug, adv, bases_train, lr)
     nul = dict(macc=float("nan"), se=float("nan"), sp=float("nan"), auc=float("nan"))
     m, p = evaluer(modele, Xte, idte, label) if len(Xte) else (nul, None)  # pli 'tout' : pas de test
     params, macs = compter(modele)
-    variante = "+".join(v for v, actif in [("aug", aug), (f"adv{adv:g}", adv > 0)] if actif) or "base"
+    variante = "+".join(v for v, actif in [("aug", aug), (f"adv{adv:g}", adv > 0), (f"lr{lr:g}", lr != LR)] if actif) or "base"
     res = dict(modele=reseau, variante=variante, protocole=pli.split("_")[0], pli=pli, graine=graine, fenetre_s=float(duree),
                params=params, macs=macs, macc_val=float(meilleur), macc_test=m["macc"], se=m["se"], sp=m["sp"], auc=m["auc"])
     if sauver:
@@ -208,11 +208,12 @@ if __name__ == "__main__":
     a.add_argument("--modele", default="tcresnet8", choices=list(RESEAUX), help="réseau à entraîner (même procédure pour tous)")
     a.add_argument("--augmenter", action="store_true", help="perturbe les MFCC pendant l'entraînement (variante à tester)")
     a.add_argument("--adversaire", type=float, default=0.0, help="poids de l'entraînement adversaire contre la base (0 = désactivé)")
+    a.add_argument("--lr", type=float, default=LR, help="pas d'apprentissage d'Adam (défaut 1e-3 ; une autre valeur est notée dans la colonne variante)")
     a.add_argument("--duree", type=float, default=DUREE, help="durée des fenêtres MFCC (s), calculées avec pcg.mfcc")
     a.add_argument("--fichier", default=str(RESULTATS), help="CSV où ajouter la ligne de résultats (ameliorations.csv pour les variantes)")
     a.add_argument("--sans-sauvegarde", action="store_true", help="ne pas écrire les poids ni les prédictions")
     args = a.parse_args()
     res = entrainer(args.pli, args.graine, args.duree, sauver=not args.sans_sauvegarde, reseau=args.modele,
-                    aug=args.augmenter, adv=args.adversaire)
+                    aug=args.augmenter, adv=args.adversaire, lr=args.lr)
     print({k: round(v, 3) if isinstance(v, float) else v for k, v in res.items()})
     enregistrer(res, Path(args.fichier))

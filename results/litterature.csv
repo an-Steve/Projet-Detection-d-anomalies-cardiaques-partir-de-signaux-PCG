@@ -1,0 +1,12 @@
+reference,protocole,macc,se,sp,params,remarque
+Potes 2016 (AdaBoost + CNN),Test caché du challenge,0.8602,0.9424,0.7781,,"1er du challenge ; segmentation du cycle + deux classifieurs (CinC 2016, tab. 3 de Clifford)"
+"Rubin 2017 (CNN, MFCC)",Test caché du challenge,0.8399,0.7278,0.9521,12400000.0,"8e ; paramètres calculés d'après l'architecture décrite (11 520 -> 1024 -> 512), non donnés dans l'article"
+"Nilanon 2016 (CNN, spectrogramme)",Test caché du challenge,0.813,0.735,0.892,,"20 % aléatoire du test caché, fenêtres de 5 s"
+Langley 2016 (entropie d'ondelettes),Test caché du challenge,0.77,0.98,,,"un seul descripteur et un seuil ; Sp 0,56 (résumé) ou 0,58 (tableau)"
+Challenge : algorithme d'exemple,Test caché du challenge,0.7057,0.6545,0.7569,,segmentation + régression logistique (Clifford 2016)
+"Noman 2019 (2D-CNN, MFCC)",Découpage interne aléatoire,0.8882,0.8608,0.9155,,"préprint arXiv 1810.11573 ; test local, découpage « orienté sujet » ; paramètres non donnés"
+"Nilanon 2016 (CNN), 5 plis",Découpage interne aléatoire,0.885,0.81,0.96,,"validation croisée stratifiée par base, classe et qualité du signal"
+"Cette étude : TC-ResNet8, 5 plis",Découpage interne aléatoire,0.818,0.779,0.856,25056.0,"5 plis aléatoires, 3 graines"
+"Nilanon 2016 (CNN), découpages B",Inter-bases (LODO),0.766,,,,"moyenne de 0,843 / 0,772 / 0,683 : inter-bases partiel (30 % des bases b à e dans la validation)"
+"Challenge : algorithme d'exemple, LODO",Inter-bases (LODO),0.59,,,,"0,59 ± 0,15 (de 0,47 sur la base b à 0,86 sur la base c ; Clifford 2016)"
+"Cette étude : TC-ResNet8, LODO",Inter-bases (LODO),0.642,0.687,0.597,25056.0,"6 bases, 3 graines ; écart-type entre bases 0,086"
