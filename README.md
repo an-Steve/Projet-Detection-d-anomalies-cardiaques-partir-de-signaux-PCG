@@ -163,6 +163,7 @@ Aucune perte mesurable. Le fichier int8 réel (`models/tcresnet8_int8.pt`) fait 
 
 ![Scores publiés selon le protocole](results/figures/9_litterature.png)
 
+<<<<<<< HEAD
 ## Limites
 
 - 3 240 enregistrements ici contre 3 153 annoncés dans le sujet (87 de plus dans la base e, non expliqués). Pas d'identifiant patient.
@@ -172,6 +173,8 @@ Aucune perte mesurable. Le fichier int8 réel (`models/tcresnet8_int8.pt`) fait 
 - Mesures de coût sur PC uniquement ; quantification simulée.
 - Le prétraitement (filtre sur le signal entier, normalisation par enregistrement) devra être adapté pour tourner au fil de l'eau sur la carte.
 - Reste à faire : pruning, distillation, déploiement sur carte.
+=======
+>>>>>>> origin/main
 
 ## Livrables
 Rapport (`docs/rapport.docx`), code source documenté et reproductible, présentation orale avec démonstration.
