@@ -1,6 +1,6 @@
 """Métriques complémentaires de TC-ResNet8 en LODO : matrice de confusion, AUPRC, intervalles de confiance, et test des fenêtres.
 
-Usage : python -m pcg.metriques      (après scripts/lancer_verification.sh)
+Usage : python -m pcg.metriques      (après avoir relancé les 18 entraînements LODO avec sauvegarde des prédictions)
 
 Lit results/predictions/lodo_<base>_g<graine>.csv (probabilité par enregistrement, graines 10-12) et results/fenetres_runs.csv.
 Écrit results/metriques_lodo.csv, results/metriques_globales.csv, results/fenetres_final.csv et results/figures/10_confusion_ic.png.

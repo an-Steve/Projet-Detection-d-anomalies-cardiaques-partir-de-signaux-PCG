@@ -2,7 +2,6 @@
 
   1. MAcc des quatre réseaux dans les deux protocoles
   2. MAcc en LODO, base par base
-  3. MAcc en LODO selon le coût de calcul
   4. Profil du LODO : MAcc, sensibilité, spécificité, AUC
   5. Ablation : l'effet de chaque élément du modèle (nécessite results/archive_recherche/, sinon la figure existante est conservée)
 """
@@ -64,22 +63,6 @@ def par_base(d, df):
     enregistrer(fig, "2_lodo_par_base")
 
 
-def cout(d):
-    t = d[d.protocole == "lodo"].groupby("modele").agg(macc=("macc_test", "mean"), params=("params", "first"), macs=("macs", "first"))
-    fig, ax = plt.subplots(figsize=(7, 4.2))
-    for k in NOMS:
-        ax.scatter(t.macs[k] / 1e6, t.macc[k], s=t.params[k] / 40, color=COULEURS[k], alpha=0.85, edgecolor="white")
-        ax.annotate(f"{NOMS[k]}\n{t.params[k]:,} param.".replace(",", " "), (t.macs[k] / 1e6, t.macc[k]),
-                    textcoords="offset points", xytext=(0, 20 if k != "tcresnet8" else 24), ha="center", fontsize=8.5)
-    ax.set_xlabel("Coût de calcul (millions de MACs par fenêtre) : moins = mieux")
-    ax.set_ylabel("MAcc en LODO : plus = mieux")
-    ax.set_xlim(0, 2.6)
-    ax.set_ylim(0.48, 0.7)
-    ax.text(0.02, 0.97, "Taille des disques = nombre de paramètres", transform=ax.transAxes, va="top", fontsize=8, color="#555")
-    hasard(ax)
-    enregistrer(fig, "3_precision_et_cout")
-
-
 def profil(d):
     g = d[d.protocole == "lodo"].groupby("modele")[["macc_test", "se", "sp", "auc"]].mean().reindex(NOMS)
     fig, ax = plt.subplots(figsize=(8.5, 3.8))
@@ -126,7 +109,6 @@ if __name__ == "__main__":
     d["modele"] = d["modele"].fillna("tcresnet8") if "modele" in d else "tcresnet8"
     protocoles(d)
     par_base(d, lire())
-    cout(d)
     profil(d)
     if (RACINE / "results" / "archive_recherche").exists():
         ablation()
