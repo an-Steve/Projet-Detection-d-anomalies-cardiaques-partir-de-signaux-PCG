@@ -1,0 +1,472 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+\def\abstractname{Résumé}
+\def\IEEEkeywordsname{Mots-clés}
+
+\title{Classification légère des sons cardiaques avec TC-ResNet8 : précision, coût de calcul et évaluation inter-bases}
+
+\author{\IEEEauthorblockN{1\textsuperscript{er} Rania Moulai Hacene}
+\IEEEauthorblockA{\textit{raniamoulaihacene@gmail.com} \\
+\textit{Université Paris 8}\\}
+\and
+\IEEEauthorblockN{2\textsuperscript{e} Steve Anton Nelcon}
+\IEEEauthorblockA{\textit{  } \\
+\textit{Université Paris 8}\\}
+\and
+\IEEEauthorblockN{3\textsuperscript{e} Adrien Limache}
+\IEEEauthorblockA{\textit{  } \\
+\textit{Université Paris 8}}
+}
+
+\maketitle
+
+\begin{abstract}
+Le phonocardiogramme (PCG) est un moyen de dépistage des maladies cardiaques peu coûteux et non invasif, bien adapté aux petits dispositifs portables. La plupart des systèmes publiés visent la précision avec des modèles lourds, et beaucoup sont évalués avec des découpages qui peuvent laisser passer de l'information entre l'entraînement et le test. Nous étudions un petit réseau, TC-ResNet8, qui prend les coefficients cepstraux de Mel (MFCC) comme canaux d'entrée et applique des convolutions 1D sur le temps. Il compte 25\,056 paramètres et demande 0,43 million d'opérations multiplication-accumulation (MACs) par fenêtre de 2,5 s. Nous l'entraînons sur les enregistrements du challenge PhysioNet/CinC 2016 et l'évaluons en laissant une base entière de côté pour le test. Il atteint une exactitude moyenne (MAcc) de 0,642, contre 0,59 pour l'algorithme de référence du challenge, et utilise quatre à cinq fois moins d'opérations que deux architectures de la littérature réimplémentées et entraînées de la même façon. L'avantage est constant sur les six bases mais n'est pas significatif après correction des comparaisons multiples. La quantification int8 après entraînement ne cause aucune perte mesurable. Nous mesurons aussi l'effet de la profondeur, comparons avec d'autres familles de modèles, testons la distillation et deux optimisations sans réentraînement (poids sur 3 bits en moyenne, décision anticipée). Nous situons enfin notre protocole et notre coût par rapport à des travaux récents.
+\end{abstract}
+
+\begin{IEEEkeywords}
+phonocardiogramme, classification des sons cardiaques, TC-ResNet, réseaux de neurones légers, quantification, systèmes embarqués
+\end{IEEEkeywords}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{figure*}[t]
+\begin{center}
+\includegraphics[width=0.92\textwidth]{figures/fig_pipeline.png}
+\end{center}
+\caption{Vue d'ensemble de la méthode : (a) chaîne de traitement, de l'enregistrement brut à la décision normal/anormal ; (b) architecture de TC-ResNet8.}
+\label{fig-framework}
+\end{figure*}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Introduction}
+
+Écouter le cœur est l'un des moyens les plus anciens et les moins chers de repérer un problème cardiaque. Un phonocardiogramme (PCG) enregistre les sons produits par le cœur avec un simple microphone ou un capteur piézoélectrique. Classer automatiquement ces enregistrements en normal ou anormal pourrait permettre à un dispositif portable et sobre en énergie de servir de premier filtre avant l'orientation vers un cardiologue, notamment là où les ressources médicales sont limitées.
+
+Le challenge PhysioNet/Computing in Cardiology 2016 \cite{clifford2016} a rendu publique une grande série d'enregistrements annotés et a donné lieu à de nombreuses solutions. Les meilleures atteignent une exactitude moyenne proche de 0,86 sur le jeu de test caché, mais elles combinent souvent une segmentation du cycle cardiaque, des descripteurs construits à la main et des ensembles de classifieurs \cite{potes2016}, ou de grands réseaux de neurones \cite{rubin2017}. Leur coût de calcul est rarement rapporté. De plus, l'évaluation se fait souvent sur un découpage aléatoire des enregistrements, alors que des enregistrements de la même source, voire du même patient, peuvent alors se trouver à la fois dans l'entraînement et dans le test.
+
+Ce travail pose une autre question : jusqu'où peut-on réduire le modèle, et combien coûte-t-il, une fois l'évaluation rendue stricte ? Nous utilisons TC-ResNet8, un réseau conçu pour la détection de mots-clés sur appareils mobiles \cite{choi2019}, et nous l'adaptons au PCG. Nos contributions sont les suivantes.
+\begin{itemize}
+\item Nous adaptons TC-ResNet8 à des cartes MFCC de 13$\times$75 calculées sur des fenêtres de 2,5 s (25\,056 paramètres, 0,43 M de MACs).
+\item Nous évaluons avec un protocole où une base entière est laissée de côté pour le test (LODO, de l'anglais \textit{leave-one-database-out}), et nous comparons le réseau à trois autres architectures entraînées exactement dans les mêmes conditions, avec des tests statistiques appariés.
+\item Nous mesurons le coût de déploiement : paramètres, taille en int8, MACs et FLOPs, mémoire d'activations, temps d'inférence, temps de prétraitement, et perte de précision de la quantification int8 après entraînement.
+\item Nous étudions l'effet de la profondeur (4 à 12 couches) sur la précision et le coût, et nous comparons TC-ResNet8 à d'autres familles de modèles : perceptron, convolutions 1D sans raccourcis, réseau récurrent, transformeur et trois classifieurs classiques.
+\item Nous testons la distillation d'un ensemble de TC-ResNet8 vers de plus petits TC-ResNet (4 et 6 couches).
+\item Nous optimisons le modèle livré sans réentraînement : quantification mixte des poids (jusqu'à 2 à 4 bits par couche, selon la sensibilité) et décision anticipée sur un enregistrement.
+\item Nous situons nos résultats par rapport à dix travaux publiés, en tenant compte de leur protocole d'évaluation.
+\end{itemize}
+Le code, les résultats et les figures sont disponibles à l'adresse \url{https://github.com/an-Steve/Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG}.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Travaux connexes}
+
+\textit{Systèmes de l'époque du challenge.} Les organisateurs décrivent un algorithme de référence qui combine la segmentation du cycle cardiaque et une régression logistique, et rapportent 0,71 sur le jeu de test caché et 0,59 lorsqu'une base entière d'entraînement est laissée de côté \cite{clifford2016}. L'équipe gagnante atteint 0,860 avec AdaBoost et quatre réseaux convolutifs après segmentation \cite{potes2016}. Rubin et al. donnent des cartes MFCC de fenêtres de 3 s à un réseau convolutif d'environ 12,4 millions de paramètres (notre estimation d'après l'architecture publiée) et obtiennent 0,840 \cite{rubin2017}. Nilanon et al. utilisent un réseau convolutif sur des spectrogrammes de fenêtres de 5 s \cite{nilanon2016}. À l'autre extrémité du coût, Langley et Murray emploient un seul descripteur d'entropie d'ondelettes et un seuil, sans apprentissage, et obtiennent 0,77 avec une faible spécificité \cite{langley2016}.
+
+\textit{Architectures neuronales plus récentes.} Noman et al. utilisent un réseau convolutif 2D sur les MFCC et un ensemble avec un réseau 1D \cite{noman2019}. Deng et al. combinent des MFCC améliorés et un réseau convolutif récurrent \cite{deng2020}. Nous utilisons des architectures inspirées de ces deux travaux, et de celui de Rubin et al., comme références de comparaison.
+
+\textit{Travaux légers récents.} Ji et al. visent un microcontrôleur (STM32) avec un réseau résiduel 1D+2D de 8,05 K paramètres, des segments de 2,5 s et de la distillation, et rapportent une exactitude de 0,891 sur la même base \cite{ji2024}. Leur découpage est aléatoire sur 87\,801 segments : des segments d'un même enregistrement peuvent donc se trouver des deux côtés. Hassanuzzaman et al. emploient des MFCC avec un réseau résiduel 1D et de l'attention sur des sons cardiaques d'enfants, et trouvent les fenêtres longues légèrement meilleures \cite{hassanuzzaman2025}. TC-ResNet vient de la détection de mots-clés \cite{choi2019} et a été récemment quantifié sur 4 bits pour la détection de crises d'épilepsie sur EEG, ce qui montre que cette famille de réseaux convient à des signaux médicaux sur du matériel à très faible consommation \cite{werner2024}.
+
+Notre étude diffère sur trois points : l'évaluation laisse des bases entières de côté, le coût est mesuré sur plusieurs réseaux entraînés de façon identique, et le choix de l'architecture s'appuie sur des tests statistiques plutôt que sur une seule exécution.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Matériel et méthodes}
+
+\subsection{Jeu de données}\label{sec-dataset}
+
+Nous utilisons la partie entraînement du challenge PhysioNet/CinC 2016 \cite{clifford2016} : 3\,240 enregistrements issus de six bases (a à f), annotés normal ou anormal pour l'enregistrement entier (Tableau~\ref{tab-data}). Au total, 20,5\,\% des enregistrements sont anormaux, et cette part varie de 9\,\% (base e) à 77\,\% (base c). La description du challenge annonce 3\,153 enregistrements ; le dossier utilisé en contient 87 de plus, tous dans la base e, et nous n'avons pas pu expliquer cet écart. Aucun identifiant patient n'est fourni, ce qui interdit un découpage par patient. Tous les enregistrements sont conservés, y compris 364 signalés comme de mauvaise qualité.
+
+\begin{table}[t]
+\caption{Enregistrements par base.}
+\label{tab-data}
+\begin{center}
+\footnotesize
+\begin{tabular}{|c|c|c|c|}
+\hline
+\textbf{Base} & \textbf{Enregistrements} & \textbf{Anormaux} & \textbf{\% anormaux} \\ \hline
+a & 409 & 292 & 71 \\ \hline
+b & 490 & 104 & 21 \\ \hline
+c & 31 & 24 & 77 \\ \hline
+d & 55 & 28 & 51 \\ \hline
+e & 2\,141 & 183 & 9 \\ \hline
+f & 114 & 34 & 30 \\ \hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\textit{Doublons.} Nous avons calculé une somme MD5 sur les 3\,541 fichiers audio de la distribution. Il y a 3\,240 contenus distincts. Les 301 fichiers du dossier \og validation \fg{} sont des copies exactes de fichiers d'entraînement ; nous n'utilisons pas ce dossier, donc aucun enregistrement n'est à la fois dans l'entraînement et dans le test. Il n'y a aucun doublon à l'intérieur des dossiers d'entraînement. Seules les copies exactes sont détectées.
+
+\subsection{Prétraitement}\label{sec-preprocessing}
+
+Chaque enregistrement est rééchantillonné de 2\,000 Hz à 1\,000 Hz, car les bruits du cœur se situent sous 400 Hz, filtré par un passe-bande de 20 à 400 Hz, puis standardisé (moyenne nulle, écart-type un). Il est découpé en fenêtres de 2,5 s avec 50\,\% de recouvrement. La dernière fenêtre est alignée sur la fin du signal, et un signal plus court qu'une fenêtre est répété. Pour chaque fenêtre, nous calculons 13 MFCC avec 26 filtres de Mel, ce qui donne une matrice de 13$\times$75 valeurs. Le calcul des MFCC est écrit en numpy pur pour pouvoir être retraduit en C plus tard.
+
+Les MFCC de chaque enregistrement sont ensuite recentrés et mis à l'échelle, coefficient par coefficient, avec les statistiques de cet enregistrement. Cette étape retire en grande partie le niveau et l'échelle qui dépendent du capteur, et c'est le choix de prétraitement le plus important pour l'évaluation entre bases (section~\ref{sec-ablation}). Enfin, une moyenne et un écart-type calculés sur le jeu d'entraînement seul sont appliqués, de sorte qu'aucune information du test n'est utilisée.
+
+La durée de fenêtre a été fixée avant les expériences : une fenêtre plus longue ne serait retenue que si elle gagnait plus d'un point de MAcc sans dégrader le résultat LODO. Nous avons comparé 2,5 s, 3 s et 5 s (section~\ref{sec-ablation}) et gardé 2,5 s, qui contient aussi deux à quatre cycles cardiaques.
+
+\subsection{Méthode proposée}\label{sec-framework}
+
+TC-ResNet8 \cite{choi2019} est un réseau résiduel de convolutions 1D. Les 13 MFCC sont les canaux d'entrée et les filtres ne glissent que dans le temps (Fig.~\ref{fig-framework}b). Une première convolution (noyau 3) est suivie de trois blocs résiduels de deux convolutions (noyau 9) avec un pas de 2, ce qui ramène l'axe du temps de 75 à 38, 19 puis 10 instants. Les nombres de canaux sont 10, 15, 20 et 30, soit 0,625 fois la largeur du réseau d'origine. Après une moyenne sur le temps, une couche linéaire donne un score par fenêtre. Le réseau compte 25\,056 paramètres et demande 0,43 M de MACs par fenêtre. La largeur a été choisie par une recherche en LODO sur trois largeurs ; la plus large est la meilleure, mais le gain sur la plus étroite (9\,220 paramètres) est inférieur à un point et non significatif.
+
+\textit{Entraînement.} Nous minimisons une entropie croisée binaire pondérée. Le poids d'une fenêtre de l'enregistrement $r$ appartenant au groupe $g$ (base et classe) est
+\begin{equation}
+w_{r} = \frac{1}{n_r\, N_g},
+\label{eq-weight}
+\end{equation}
+où $n_r$ est le nombre de fenêtres de l'enregistrement $r$ et $N_g$ le nombre d'enregistrements du groupe $g$. Chaque enregistrement pèse ainsi pareil dans son groupe, et chaque groupe pèse un. Les données ne sont ni sur-échantillonnées ni sous-échantillonnées. Pour le modèle livré (bases b à f), les enregistrements anormaux représentent 13\,\% des données mais 50\,\% du poids total. Nous utilisons Adam (pas d'apprentissage $10^{-3}$, décroissance des poids $10^{-4}$), des lots de 128 et un arrêt anticipé sur le MAcc de validation (patience 5, 30 époques au maximum). La décision pour un enregistrement est la moyenne des probabilités de ses fenêtres, avec un seuil de 0,5.
+
+\subsection{Protocoles d'évaluation et métriques}\label{sec-protocols}
+
+Deux protocoles sont utilisés et jamais mélangés. Dans le protocole \textit{LODO}, une base est le jeu de test et une autre base entière sert de validation pour l'arrêt anticipé, comme le recommandent les organisateurs du challenge \cite{clifford2016}. Dans le protocole \textit{plis aléatoires}, les enregistrements sont répartis en cinq plis stratifiés. Ce protocole est optimiste, car un même patient peut se trouver dans l'entraînement et dans le test.
+
+La métrique principale est l'exactitude moyenne du challenge, calculée par enregistrement :
+\begin{equation}
+\text{MAcc} = \frac{\text{Se} + \text{Sp}}{2}, \quad
+\text{Se} = \frac{\text{VP}}{\text{VP}+\text{FN}}, \quad
+\text{Sp} = \frac{\text{VN}}{\text{VN}+\text{FP}},
+\label{eq-macc}
+\end{equation}
+où Se est la sensibilité et Sp la spécificité. Un classifieur qui répond toujours \og normal \fg{} obtient 0,5. Nous rapportons aussi l'aire sous la courbe ROC (AUC). Chaque configuration est entraînée avec trois graines (10, 11, 12), ce qui donne 18 exécutions LODO et 15 exécutions en plis aléatoires. Les réseaux sont comparés par un test de Wilcoxon apparié exact sur le score moyen par base (six unités) ou par pli (cinq unités), avec une correction de Bonferroni pour trois comparaisons.
+
+\subsection{Réseaux de comparaison}
+
+Trois autres réseaux sont réimplémentés sous une forme simplifiée, adaptée aux fenêtres de 2,5 s et aux mêmes entrées MFCC : un réseau convolutif récurrent (Deng) \cite{deng2020}, un réseau convolutif 2D (Noman) \cite{noman2019} et un réseau 2D plus petit (Rubin) \cite{rubin2017} de 9\,361 paramètres. Ils reçoivent exactement les mêmes données, normalisations, poids, plis, graines, optimiseur et règle d'arrêt. Le réseau Rubin s'effondrait vers une sortie constante avec un pas d'apprentissage de $10^{-3}$ ; son pas a donc été abaissé à $3\times10^{-4}$, choisi sur les scores de validation. Leurs scores ne sont pas ceux des articles d'origine.
+
+\subsection{Distillation}
+
+Pour réduire encore le modèle sans perdre de précision, un petit réseau (l'élève) apprend à imiter un plus gros (le professeur). Le professeur est la moyenne des scores de trois TC-ResNet8 (graines 10, 11 et 12) déjà entraînés sur le même pli LODO, donc qui n'ont jamais vu la base de test. Les élèves sont TC-ResNet4 (4\,041 paramètres) et TC-ResNet6 (10\,766). La perte est
+\begin{equation}
+\mathcal{L} = \alpha\, \text{BCE}(z, y) + (1-\alpha)\, T^{2}\, \text{BCE}\!\left(\frac{z}{T}, \sigma\!\left(\frac{z_{p}}{T}\right)\right),
+\label{eq-distill}
+\end{equation}
+où $z$ et $z_p$ sont les scores de l'élève et du professeur, $y$ l'étiquette, $\sigma$ la sigmoïde, avec $\alpha=0{,}5$ et $T=2$, fixés avant les essais et non réglés. Les poids par groupe de la section~\ref{sec-framework} sont appliqués à toute la perte. À l'inférence, rien ne change : l'élève garde son coût. Chaque élève est entraîné avec les mêmes plis et graines que sans distillation, ce qui permet une comparaison appariée.
+
+\subsection{Optimisations sans réentraînement}\label{sec-opt}
+
+Deux optimisations sont testées sur les 18 modèles LODO déjà entraînés, sans les réentraîner. La première est une quantification \textit{mixte} des poids : chaque couche reçoit 8, 6, 4, 3 ou 2 bits (une échelle par canal de sortie), sous un budget de taille de fichier. La sensibilité d'une couche à $b$ bits est l'erreur quadratique moyenne du score de sortie quand seule cette couche est quantifiée, mesurée sur 512 fenêtres d'entraînement : elle n'utilise ni étiquette ni donnée de test. Une allocation gloutonne part de 8 bits partout et retire des bits à la couche dont l'erreur ajoutée par octet gagné est la plus faible, jusqu'à entrer dans le budget. Nous la comparons, à taille égale, à la même largeur de bits pour toutes les couches. La taille compte une échelle et un biais en float32 par canal.
+
+La seconde est la décision anticipée : les fenêtres d'un enregistrement (17,5 en moyenne) sont traitées dans l'ordre, et le calcul s'arrête dès que, après au moins $k_{\min}$ fenêtres, la moyenne courante des probabilités s'écarte de 0,5 d'au moins une marge. $k_{\min}$ (1 à 4) et la marge (0 à 0,30) sont choisis sur la base de validation, comme le plus petit nombre de fenêtres qui perd au plus 0,01 de MAcc, puis appliqués à la base de test. Nous distinguons deux normalisations des MFCC : \textit{complète} (statistiques de l'enregistrement entier, comme à l'entraînement ; elle est une borne haute car elle exige tout l'enregistrement) et \textit{causale} (statistiques des seules fenêtres déjà vues, donc déployable en flux).
+
+\subsection{Mesure du coût et quantification}
+
+Pour une entrée de 13$\times$75, nous rapportons les paramètres, la taille des poids en int8, les MACs et les FLOPs (FLOPs $=2\times$MACs, recoupés avec le compteur de PyTorch), la mémoire d'activations (plus grande somme entrée plus sortie d'une couche, en int8) et le temps d'inférence sur CPU, sur un thread, pour un lot de 1 et de 64. Nous rapportons la médiane et le 95e centile de 500 exécutions, et nous chronométrons aussi le calcul des MFCC et le filtrage d'un enregistrement de 20 s ; la latence d'un enregistrement complet additionne le filtrage et, pour ses 17,5 fenêtres en moyenne, les MFCC et le réseau. Les temps sont ceux d'un PC, pas d'un microcontrôleur, et ils varient d'environ 30\,\% d'une séance de mesure à l'autre : toutes les valeurs du texte viennent d'une seule séance.
+
+\subsection{Profondeur et autres familles de modèles}
+
+Pour la profondeur, nous gardons la structure de TC-ResNet8 et faisons varier le nombre de blocs résiduels de 1 à 5, soit 4, 6, 8, 10 et 12 couches (deux couches par bloc, plus la convolution d'entrée et la couche linéaire). Chaque bloc supplémentaire divise la durée par deux et ajoute un palier de canaux (10, 15, 20, 30, 40, 50). Pour les autres familles, nous entraînons avec la même procédure : un perceptron de deux couches cachées de 24 neurones sur la carte aplatie ; le même réseau que TC-ResNet8 sans les raccourcis résiduels ; une GRU à deux couches de 32 unités qui lit les 75 instants ; et un petit transformeur (15 morceaux de 5 instants, 32 dimensions, deux couches d'attention à 4 têtes). Trois classifieurs classiques reçoivent 78 statistiques par fenêtre (moyenne, écart-type, trois quantiles et variation moyenne de chacun des 13 coefficients) : une régression logistique, un SVM à noyau gaussien entraîné sur 12\,000 fenêtres tirées au hasard, et une forêt aléatoire de 100 arbres. Ces trois classifieurs ne sont pas réglés, n'ont pas d'arrêt anticipé, et la régression logistique et le SVM sont déterministes, donc une seule exécution par base. Tous les modèles utilisent les mêmes poids, plis et décision par enregistrement, et sont évalués en LODO avec trois graines.
+
+Pour la quantification, aucun réentraînement n'est fait. Chaque couche de normalisation par lots est fusionnée dans la convolution qui la précède, les poids sont quantifiés en int8 avec une échelle par canal de sortie, et, dans une seconde variante, l'entrée de chaque couche est aussi quantifiée en int8 avec une échelle par tenseur calibrée sur 512 fenêtres d'entraînement. La quantification est simulée (valeurs arrondies sur la grille int8 puis calculées en float32) : elle mesure la perte de précision et la taille du fichier, pas la latence.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Expériences et résultats}
+
+\subsection{Précision}
+
+Le Tableau~\ref{tab-protocols} donne les résultats de TC-ResNet8. En plis aléatoires, le MAcc est de 0,818, mais ce chiffre est optimiste. En LODO, il est de 0,642 $\pm$ 0,089 (écart-type sur les exécutions), contre 0,506 pour notre premier modèle, qui ne normalisait pas par enregistrement, et 0,59 pour l'algorithme des organisateurs avec le même protocole \cite{clifford2016}. Cumulé sur les six bases, le modèle détecte 54\,\% des enregistrements anormaux et reconnaît 60\,\% des normaux.
+
+\begin{table}[t]
+\caption{Résultats de TC-ResNet8 par protocole (moyenne sur les exécutions).}
+\label{tab-protocols}
+\begin{center}
+\footnotesize
+\begin{tabular}{|l|c|c|c|c|c|}
+\hline
+\textbf{Protocole} & \textbf{Exéc.} & \textbf{MAcc} & \textbf{Se} & \textbf{Sp} & \textbf{AUC} \\ \hline
+Plis aléatoires & 15 & 0,818 & 0,779 & 0,856 & 0,913 \\ \hline
+LODO & 18 & 0,642 & 0,687 & 0,597 & 0,709 \\ \hline
+\end{tabular}
+\end{center}
+\end{table}
+
+Le résultat varie beaucoup selon la base laissée de côté (Fig.~\ref{fig-lodo}) : de 0,80 sur la petite base c à 0,54 sur la base f, qui est classée presque entièrement anormale (Se 1,00, Sp 0,08). Les petites bases c (31 enregistrements) et d (55) sont très instables. Un bootstrap sur les enregistrements donne un intervalle de confiance à 95\,\% de 0,61 à 0,66 autour de la moyenne de 0,634 obtenue sur trois graines relancées, mais cet intervalle ne couvre pas le choix des bases (écart-type entre bases : 0,09).
+
+\begin{figure}[t]
+\centerline{\includegraphics[width=\columnwidth]{figures/2_lodo_par_base.png}}
+\caption{MAcc en LODO pour chaque base laissée de côté et chaque réseau (moyenne de trois graines). La ligne pointillée est le hasard.}
+\label{fig-lodo}
+\end{figure}
+
+\subsection{Comparaison avec d'autres réseaux}
+
+Le Tableau~\ref{tab-networks} compare les quatre réseaux. En LODO, TC-ResNet8 a le meilleur MAcc, la meilleure AUC et la meilleure spécificité. Il gagne sur six bases sur six contre Deng et Noman, avec un gain moyen de 0,057 et 0,053. Le test de Wilcoxon apparié donne $p=0{,}031$, la plus petite valeur possible avec six unités, mais $p=0{,}094$ après correction de Bonferroni. Contre Rubin, le gain est plus grand (0,072) mais irrégulier (cinq bases sur six, $p=0{,}156$). En plis aléatoires, aucune différence n'est significative après correction. Nous affirmons donc une précision comparable ou meilleure pour un coût bien plus faible, et non une supériorité générale. Une réserve : la largeur de TC-ResNet8 a été réglée en LODO alors que les autres réseaux n'ont reçu aucun réglage, ce qui surestime probablement les écarts.
+
+\begin{table}[t]
+\caption{Comparaison des quatre réseaux (MAcc, moyenne $\pm$ écart-type sur les exécutions).}
+\label{tab-networks}
+\begin{center}
+\footnotesize
+\begin{tabular}{|l|r|c|c|c|}
+\hline
+\textbf{Réseau} & \textbf{Param.} & \textbf{Plis aléat.} & \textbf{LODO} & \textbf{AUC} \\ \hline
+TC-ResNet8 & 25\,056 & 0,818 $\pm$ 0,021 & \textbf{0,642} $\pm$ 0,089 & 0,709 \\ \hline
+Deng (CRNN) & 38\,193 & 0,808 $\pm$ 0,029 & 0,585 $\pm$ 0,075 & 0,644 \\ \hline
+Noman (CNN 2D) & 23\,473 & 0,791 $\pm$ 0,039 & 0,589 $\pm$ 0,069 & 0,655 \\ \hline
+Rubin (CNN 2D) & 9\,361 & 0,723 $\pm$ 0,028 & 0,570 $\pm$ 0,104 & 0,588 \\ \hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Légèreté et coût de calcul}
+
+Le Tableau~\ref{tab-cost} donne le coût par fenêtre. TC-ResNet8 demande quatre à cinq fois moins de MACs que Deng et Noman (0,43 M contre 1,75 M et 2,16 M). Sa plus grande activation fait 1,7 Ko en int8, contre 8,6 à 16,2 Ko pour les réseaux 2D, ce qui est le chiffre le plus utile pour un dispositif disposant de très peu de RAM. Avec un lot de 64, il est 3,4 à 3,6 fois plus rapide par fenêtre que Deng et Noman ; avec un lot de 1, il n'est pas plus rapide (1,7 ms contre 1,2 à 1,6 ms), car le surcoût de Python domine sur des tenseurs aussi petits. Rubin est le seul réseau moins coûteux (0,21 M de MACs), mais il perd 0,07 de MAcc en LODO et 0,10 en plis aléatoires (Fig.~\ref{fig-cost}). Le calcul des MFCC d'une fenêtre prend 0,29 ms, soit 14 à 29\,\% du temps total selon le réseau : le prétraitement devra aussi être optimisé sur un dispositif. Le TC-ResNet8 d'origine compte 66 K paramètres et 3,0 M de FLOPs \cite{choi2019} ; notre variante est plus petite car elle utilise 13 coefficients au lieu de 40 et une largeur réduite.
+
+\begin{table}[t]
+\caption{Coût par fenêtre de 2,5 s (CPU, un thread, PC).}
+\label{tab-cost}
+\begin{center}
+\footnotesize
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+ & \textbf{TC-ResNet8} & \textbf{Deng} & \textbf{Noman} & \textbf{Rubin} \\ \hline
+Paramètres & 25\,056 & 38\,193 & 23\,473 & 9\,361 \\ \hline
+Poids int8 (Ko) & 24,5 & 37,3 & 22,9 & 9,1 \\ \hline
+MACs / FLOPs (M) & 0,43 / 0,86 & 1,75 / 3,51 & 2,16 / 4,32 & 0,21 / 0,41 \\ \hline
+Activations, int8 (Ko) & 1,7 & 16,2 & 16,2 & 8,6 \\ \hline
+Temps, lot de 1 (ms) & 1,7 & 1,6 & 1,2 & 0,7 \\ \hline
+Temps par fenêtre, lot de 64 (ms) & 0,16 & 0,54 & 0,57 & 0,20 \\ \hline
+MAcc LODO & 0,642 & 0,585 & 0,589 & 0,570 \\ \hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{figure*}[t]
+\begin{center}
+\includegraphics[width=0.92\textwidth]{figures/6_cout_deploiement.png}
+\end{center}
+\caption{MAcc en LODO selon le calcul (MACs), la taille des poids en int8 et le temps d'inférence (lot de 64). Plus haut et plus à gauche est mieux.}
+\label{fig-cost}
+\end{figure*}
+
+\subsection{Effet de la profondeur}
+
+Le Tableau~\ref{tab-depth} et la figure~\ref{fig-depth} donnent le résultat. Le MAcc en LODO est quasi constant de 6 à 12 couches (0,641, 0,642, 0,640 puis 0,632) et plus bas à 4 couches (0,610, soit $-0{,}032$ ; cinq bases sur six, $p=0{,}062$, non significatif). Le coût, lui, croît régulièrement : de 8 à 12 couches, les paramètres sont multipliés par 3,8 (25 K à 95 K), les MACs par 1,6 et la latence d'un enregistrement de 41 ms à 50 ms, sans gain de précision. La dispersion augmente aussi avec la profondeur (écart-type de 0,085 à 6 couches, de 0,126 à 12). Il y a donc un palier : au-delà de 6 à 8 couches, ajouter des couches coûte plus qu'il ne rapporte. TC-ResNet6 donne la même précision que TC-ResNet8 avec 2,3 fois moins de paramètres (10,8 K) et 1,5 fois moins de MACs ; nous gardons TC-ResNet8 car sa largeur a été choisie avant cette étude et que la différence entre 6 et 8 couches est nulle, mais TC-ResNet6 est un choix tout aussi défendable pour un dispositif plus contraint.
+
+\begin{table}[t]
+\caption{Profondeur de TC-ResNet : précision en LODO (moyenne $\pm$ écart-type sur 18 exécutions) et coût par fenêtre.}
+\label{tab-depth}
+\begin{center}
+\footnotesize
+\begin{tabular}{|c|r|c|c|c|c|}
+\hline
+\textbf{Couches} & \textbf{Param.} & \textbf{MACs (M)} & \textbf{Lot 1 (ms)} & \textbf{Enreg. (ms)} & \textbf{MAcc} \\ \hline
+4 & 4\,041 & 0,16 & 0,6 & 21 & 0,610 $\pm$ 0,058 \\ \hline
+6 & 10\,766 & 0,29 & 1,0 & 27 & 0,641 $\pm$ 0,085 \\ \hline
+\textbf{8} & 25\,056 & 0,43 & 1,7 & 41 & \textbf{0,642} $\pm$ 0,089 \\ \hline
+10 & 51\,706 & 0,56 & 1,9 & 43 & 0,640 $\pm$ 0,115 \\ \hline
+12 & 94\,516 & 0,69 & 2,3 & 50 & 0,632 $\pm$ 0,126 \\ \hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{figure*}[t]
+\begin{center}
+\includegraphics[width=0.92\textwidth]{figures/12_profondeur.png}
+\end{center}
+\caption{Effet du nombre de couches de TC-ResNet : MAcc en LODO (barres : écart-type sur 18 exécutions), coût par fenêtre et latence CPU.}
+\label{fig-depth}
+\end{figure*}
+
+\subsection{Comparaison avec d'autres familles de modèles}
+
+Le Tableau~\ref{tab-families} et la figure~\ref{fig-families} placent tous les modèles sur la même échelle. Aucun modèle n'est significativement différent de TC-ResNet8 après correction de Bonferroni pour 14 comparaisons (le plus petit $p$ brut est 0,031, pour Deng et Noman, soit 0,44 après correction). TC-ResNet8 gagne pourtant sur cinq ou six bases sur six contre le perceptron (0,574), le transformeur (0,602), le SVM (0,597), la forêt aléatoire (0,544, la plus faible, sensibilité de 0,43), Deng, Noman et Rubin. Trois résultats méritent d'être soulignés. (i) Le même réseau sans raccourcis résiduels atteint 0,651, soit autant que TC-ResNet8 (écart de $-0{,}009$, non significatif ; TC-ResNet8 ne gagne que sur deux bases sur six) : à cette profondeur, les raccourcis n'apportent rien de mesurable. (ii) Une simple régression logistique sur 78 statistiques atteint 0,624 avec 79 paramètres, sans différence significative avec TC-ResNet8 (écart de 0,018 en faveur de TC-ResNet8, qui gagne sur quatre bases sur six, $p=0{,}44$), mais avec un écart-type plus grand (0,122) : le protocole inter-bases est dur et la marge à gagner est faible, ce qui relativise les écarts entre réseaux. (iii) Le réseau récurrent est proche en précision (0,624) mais près de six fois plus lent avec un lot de 1 (9,5 ms contre 1,7 ms), car ses 75 pas de temps sont calculés l'un après l'autre ; sa latence par enregistrement est de 177 ms, contre 41 ms.
+
+\begin{table*}[t]
+\caption{Comparaison des familles de modèles en LODO (moyenne $\pm$ écart-type ; 18 exécutions, sauf la régression logistique et le SVM : 6). Le coût d'un classifieur classique comprend le calcul des 78 statistiques ; ses « paramètres » sont des valeurs stockées (SVM : vecteurs de support ; forêt : variable, seuil et valeur de chaque n\oe ud).}
+\label{tab-families}
+\begin{center}
+\footnotesize
+\begin{tabular}{|l|l|r|c|c|c|c|}
+\hline
+\textbf{Modèle} & \textbf{Famille} & \textbf{Param.} & \textbf{MACs (M)} & \textbf{Lot 1 (ms)} & \textbf{Enreg. (ms)} & \textbf{MAcc} \\ \hline
+CNN 1D sans raccourcis & Convolutif 1D & 23\,876 & 0,41 & 1,0 & 28 & \textbf{0,651} $\pm$ 0,108 \\ \hline
+TC-ResNet8 & Convolutif 1D résiduel & 25\,056 & 0,43 & 1,7 & 41 & 0,642 $\pm$ 0,089 \\ \hline
+Régression logistique & Classique & 79 & $<$0,01 & 0,7 & 23 & 0,624 $\pm$ 0,122 \\ \hline
+GRU & Récurrent & 10\,881 & 0,78 & 9,5 & 177 & 0,624 $\pm$ 0,063 \\ \hline
+Transformeur & Attention & 19\,777 & 0,31 & 1,3 & 32 & 0,602 $\pm$ 0,106 \\ \hline
+SVM (noyau gaussien) & Classique & 748\,446 & 0,74 & 2,6 & 55 & 0,597 $\pm$ 0,070 \\ \hline
+Noman & Convolutif 2D & 23\,473 & 2,16 & 1,2 & 31 & 0,589 $\pm$ 0,069 \\ \hline
+Deng & Convolutif + récurrent & 38\,193 & 1,75 & 1,6 & 38 & 0,585 $\pm$ 0,075 \\ \hline
+Perceptron & Réseau dense & 24\,145 & 0,02 & 0,2 & 14 & 0,574 $\pm$ 0,052 \\ \hline
+Rubin & Convolutif 2D & 9\,361 & 0,21 & 0,7 & 23 & 0,570 $\pm$ 0,104 \\ \hline
+Forêt aléatoire & Classique & 144\,684 & $<$0,01 & 15,5 & 282 & 0,544 $\pm$ 0,054 \\ \hline
+\end{tabular}
+\end{center}
+\end{table*}
+
+\begin{figure*}[t]
+\begin{center}
+\includegraphics[width=0.92\textwidth]{figures/13_familles.png}
+\end{center}
+\caption{MAcc en LODO selon le calcul (MACs, échelle logarithmique) et la latence CPU avec un lot de 1, pour toutes les familles de modèles.}
+\label{fig-families}
+\end{figure*}
+
+\subsection{Distillation}
+
+Le professeur (moyenne de trois TC-ResNet8) atteint un MAcc LODO de 0,651, contre 0,634 pour les mêmes modèles pris seuls. Le Tableau~\ref{tab-distill} et la figure~\ref{fig-distill} montrent l'effet sur les élèves. TC-ResNet4 passe de 0,610 à 0,635 ($+0{,}025$ ; meilleur dans 12 exécutions sur 18 et sur cinq bases sur six ; Wilcoxon apparié $p=0{,}094$, non significatif au seuil de 5\,\%), ce qui le rapproche de TC-ResNet8 (0,642) avec 6,2 fois moins de paramètres et 2,6 fois moins de MACs. Pour TC-ResNet6 l'effet est faible (de 0,641 à 0,650, $p=0{,}84$) : il n'y a presque plus de marge, car cet élève égalait déjà le modèle livré. Le gain de TC-ResNet4 est surtout dû à la petite base c (31 enregistrements, $+0{,}09$) ; sur les autres bases il est de $-0{,}01$ à $+0{,}03$. La distillation est donc une piste prometteuse pour les très petits modèles, mais notre étude ne permet pas de l'affirmer.
+
+\begin{table}[t]
+\caption{Distillation en LODO (moyenne $\pm$ écart-type sur 18 exécutions) ; $p$ : Wilcoxon apparié sur les six bases.}
+\label{tab-distill}
+\begin{center}
+\footnotesize
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Élève} & \textbf{Sans} & \textbf{Avec} & \textbf{Gain} & \textbf{Exéc. / bases} \\ \hline
+TC-ResNet4 & 0,610 $\pm$ 0,058 & 0,635 $\pm$ 0,084 & $+0{,}025$ & 12/18 ; 5/6 ($p=0{,}094$) \\ \hline
+TC-ResNet6 & 0,641 $\pm$ 0,085 & 0,650 $\pm$ 0,103 & $+0{,}010$ & 7/18 ; 3/6 ($p=0{,}84$) \\ \hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{figure}[t]
+\centerline{\includegraphics[width=\columnwidth]{figures/14_distillation.png}}
+\caption{Effet de la distillation sur le MAcc en LODO : moyenne et par base (moyenne des trois graines).}
+\label{fig-distill}
+\end{figure}
+
+\subsection{Quantification après entraînement}
+
+Le Tableau~\ref{tab-quant} donne le MAcc LODO des 18 modèles avant et après quantification int8 (la référence est de 0,634 car ces modèles ont été relancés pour sauvegarder leurs probabilités). Quantifier les poids change le MAcc de $+0{,}001 \pm 0{,}002$, et quantifier aussi les activations de $+0{,}002 \pm 0{,}003$, en différences appariées ; le pire écart sur une exécution est de $-0{,}018$, sous la variation de 0,03 d'une graine à l'autre pour un entraînement sur GPU. Il n'y a donc pas de perte mesurable. Le fichier int8 du modèle livré pèse 34,5 Ko : 24,5 Ko de poids, plus les échelles, les biais et la normalisation de l'entrée stockés en float32.
+
+\begin{table}[t]
+\caption{MAcc LODO après quantification int8 (18 modèles).}
+\label{tab-quant}
+\begin{center}
+\footnotesize
+\begin{tabular}{|l|c|c|}
+\hline
+\textbf{Variante} & \textbf{MAcc} & \textbf{Écart avec fp32} \\ \hline
+fp32 & 0,634 & -- \\ \hline
+Poids int8 & 0,635 & $+0{,}001 \pm 0{,}002$ \\ \hline
+Poids et activations int8 & 0,636 & $+0{,}002 \pm 0{,}003$ \\ \hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Quantification mixte des poids}
+
+Le Tableau~\ref{tab-mixte} et la figure~\ref{fig-mixte} montrent le résultat. Les poids peuvent descendre à 3 bits en moyenne sans perte mesurable : avec un budget de 11 Ko (3,0 bits en moyenne), le MAcc est de 0,632, soit -0,002 par rapport au modèle en float32 (écart-type des différences appariées 0,041 ; pire exécution -0,060). Le fichier fait alors 10,7 Ko, soit 2,4 fois moins que l'int8 uniforme ($25,7$ Ko). À taille égale, l'allocation mixte n'est pas mesurablement meilleure que 3 bits partout (écart de $+0{,}008$, très inférieur à la dispersion). Elle permet en revanche de descendre plus bas : à 9 Ko (2,4 bits), le MAcc reste à 0,622, la même valeur que 3 bits uniformes pour 17\,\% de fichier en moins, alors que 2 bits partout s'effondrent (0,508). Sous 9 Ko, la précision chute aussi (0,582 à 8,5 Ko). L'allocation donne 2 bits aux plus grosses couches (celles du dernier bloc, qui portent plus de la moitié des poids) et 3,5 à 4 bits à la couche d'entrée, à la couche de sortie et aux premiers raccourcis. Les valeurs entre parenthèses du tableau sont la pire différence sur les 18 exécutions : la moyenne cache donc quelques modèles dégradés. La quantification est simulée, ne porte que sur les poids (la quantification des activations en int8 n'a pas fait perdre de précision, section précédente), et nous n'avons pas mesuré le coût de lecture de poids sur 2 ou 3 bits sur un microcontrôleur, qui n'a pas d'instruction native pour cela.
+
+\begin{table}[t]
+\caption{Quantification des poids en LODO (18 modèles) : taille du fichier, bits moyens par poids, MAcc et différence appariée avec le float32 (entre parenthèses : pire exécution).}
+\label{tab-mixte}
+\begin{center}
+\footnotesize
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Configuration} & \textbf{Ko} & \textbf{Bits} & \textbf{MAcc} & \textbf{Différence} \\ \hline
+fp32 & 97,9 & 32 & 0,634 & -- \\ \hline
+Uniforme 8 bits & 25,7 & 8,0 & 0,635 & +0,001 (-0,018) \\ \hline
+Uniforme 6 bits & 19,7 & 6,0 & 0,635 & +0,000 (-0,033) \\ \hline
+Uniforme 4 bits & 13,6 & 4,0 & 0,629 & -0,005 (-0,056) \\ \hline
+Uniforme 3 bits & 10,6 & 3,0 & 0,624 & -0,010 (-0,152) \\ \hline
+Uniforme 2 bits & 7,6 & 2,0 & 0,508 & -0,127 (-0,324) \\ \hline
+Mixte, budget 16 Ko & 15,8 & 4,7 & 0,635 & +0,000 (-0,041) \\ \hline
+Mixte, budget 13 Ko & 12,7 & 3,7 & 0,627 & -0,007 (-0,042) \\ \hline
+Mixte, budget 11 Ko & 10,7 & 3,0 & 0,632 & -0,002 (-0,060) \\ \hline
+Mixte, budget 9 Ko & 8,8 & 2,4 & 0,622 & -0,012 (-0,095) \\ \hline
+Mixte, budget 8,5 Ko & 8,3 & 2,2 & 0,582 & -0,052 (-0,223) \\ \hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{figure}[t]
+\centerline{\includegraphics[width=\columnwidth]{figures/15_quantification_mixte.png}}
+\caption{MAcc en LODO selon la taille du fichier de poids, pour la même largeur de bits partout et pour l'allocation mixte.}
+\label{fig-mixte}
+\end{figure}
+
+\subsection{Décision anticipée}
+
+Le Tableau~\ref{tab-anticipe} et la figure~\ref{fig-anticipe} donnent le résultat. Avec la normalisation complète, la règle choisie sur la validation utilise en moyenne 5,6 fenêtres au lieu de 21,0 (73\,\% de moins) pour un MAcc de 0,625 au lieu de 0,634 (-0,009, écart-type 0,024). Le temps estimé d'un enregistrement passe de 48 ms à 16 ms, car le filtrage du signal entier (5 ms) reste. Cette normalisation n'est toutefois pas déployable en flux, puisqu'elle utilise tout l'enregistrement. Avec la normalisation causale, le MAcc baisse déjà de 0,014 avec toutes les fenêtres (0,620), puis de 0,022 avec la règle anticipée (0,599 avec 3,4 fenêtres, soit environ 12 ms). Par rapport au modèle de référence (normalisation complète, toutes les fenêtres), la version déployable perd donc 0,036 (écart-type 0,042 ; pire exécution -0,164). Les modèles n'ont pas été réentraînés avec la normalisation causale, ce qui explique une partie de la perte. Le filtrage du signal est aussi fait sur l'enregistrement entier (filtre appliqué dans les deux sens) : une version en flux demanderait un filtre causal, non testé.
+
+\begin{table}[t]
+\caption{Décision anticipée en LODO (18 modèles) : MAcc, nombre moyen de fenêtres et temps estimé d'un enregistrement (CPU de PC), avec toutes les fenêtres puis avec la règle choisie sur la validation.}
+\label{tab-anticipe}
+\begin{center}
+\footnotesize
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Normalisation} & \textbf{MAcc} & \textbf{Fenêtres} & \textbf{Temps (ms)} & \textbf{Écart} \\ \hline
+Complète : toutes & 0,634 & 21,0 & 48 & -- \\ \hline
+Complète : règle & 0,625 & 5,6 & 16 & -0,009 \\ \hline
+Causale : toutes & 0,620 & 21,0 & 48 & -- \\ \hline
+Causale : règle & 0,599 & 3,4 & 12 & -0,022 \\ \hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{figure}[t]
+\centerline{\includegraphics[width=\columnwidth]{figures/16_decision_anticipee.png}}
+\caption{MAcc en LODO selon le nombre moyen de fenêtres calculées, pour $k_{\min}=3$ et des marges de 0 à 0,30. Étoile : règle choisie sur la validation ; carré : toutes les fenêtres.}
+\label{fig-anticipe}
+\end{figure}
+
+\subsection{Ablation, durée de fenêtre et variantes d'entraînement}\label{sec-ablation}
+
+En retirant un élément à la fois de la configuration complète (LODO, 18 exécutions), seule la normalisation des MFCC par enregistrement compte : le MAcc passe de 0,626 à 0,454 sans elle, alors que retirer les poids par groupe, la validation sur une base entière ou les poids par enregistrement le modifie de moins de 0,01, sous l'erreur standard d'environ 0,015. Un classifieur peut deviner la base d'origine à partir des statistiques des MFCC bruts avec une exactitude équilibrée de 0,65 (hasard : 0,17) ; après la normalisation, cela tombe au hasard pour la moyenne et l'écart-type, mais des descripteurs de la forme de la distribution donnent encore 0,57. La normalisation ne retire donc qu'une partie de la signature de la source, ce qui est cohérent avec un score LODO qui reste modeste.
+
+Sur le modèle final, des fenêtres de 2,5 s, 3 s et 5 s donnent un MAcc LODO de 0,634, 0,626 et 0,631, pour jusqu'à deux fois plus de calcul : 2,5 s est donc conservé. Deux essais pour améliorer le score LODO sur trois nouvelles graines n'ont rien apporté : l'augmentation de données (écart $+0{,}000 \pm 0{,}016$) et l'entraînement adversaire contre la base d'origine ($-0{,}028 \pm 0{,}019$). Les deux restent dans le code, désactivés.
+
+\subsection{Comparaison avec la littérature}
+
+Les scores ne sont comparables qu'au sein d'un même protocole ; nous regroupons donc les travaux publiés par protocole (Tableau~\ref{tab-literature}). Le seul point de comparaison avec le même protocole que le nôtre est le score LODO de l'algorithme de référence du challenge, 0,59, contre 0,642 ici (base b : 0,47 contre 0,62 ; base c : 0,86 contre 0,80, donc notre modèle n'est pas meilleur partout) \cite{clifford2016}. Avec des découpages aléatoires ou locaux, les scores publiés vont de 0,885 à 0,891 (MAcc ou exactitude), contre 0,818 ici, mais ces protocoles sont moins stricts. Les scores de 0,71 à 0,86 sur le jeu de test caché viennent de chaînes plus lourdes qui ne rapportent pas leur coût. Le travail récent le plus proche, celui de Ji et al. \cite{ji2024}, utilise la même base et la même fenêtre, mais demande 25 fois plus de MACs que notre réseau (10,6 M contre 0,43 M) pour moins de paramètres, et son score est calculé par segment avec un découpage aléatoire, donc il n'est pas comparable au nôtre.
+
+\begin{table*}[t]
+\caption{Travaux publiés et cette étude. Le MAcc est utilisé sauf mention contraire ; les protocoles diffèrent, donc les scores ne sont comparables qu'au sein d'un même protocole.}
+\label{tab-literature}
+\begin{center}
+\footnotesize
+\begin{tabular}{|l|p{5.2cm}|p{3.4cm}|p{3.4cm}|}
+\hline
+\textbf{Travail} & \textbf{Approche et coût rapporté} & \textbf{Protocole} & \textbf{Score rapporté} \\ \hline
+Clifford et al. \cite{clifford2016} & Segmentation et régression logistique ; coût non rapporté & LODO ; test caché & 0,59 (LODO) ; 0,71 (test) \\ \hline
+Potes et al. \cite{potes2016} & AdaBoost et quatre CNN après segmentation ; coût non rapporté & Test caché & 0,860 \\ \hline
+Rubin et al. \cite{rubin2017} & CNN sur MFCC, environ 12,4 M de paramètres (notre estimation) & Test caché & 0,840 \\ \hline
+Nilanon et al. \cite{nilanon2016} & CNN sur spectrogrammes de fenêtres de 5 s & Plis aléatoires ; test caché & 0,885 ; 0,813 \\ \hline
+Langley et Murray \cite{langley2016} & Entropie d'ondelettes et seuil ; sans apprentissage & Test caché & 0,77 (Sp 0,56) \\ \hline
+Noman et al. \cite{noman2019} & CNN sur MFCC et ensemble ; coût non rapporté & Test local orienté sujet & 0,888 \\ \hline
+Ji et al. \cite{ji2024} & Réseau 1D+2D, 8,05 K paramètres, 10,6 M de MACs, distillation, STM32 & Découpage aléatoire de segments & Exactitude 0,891 \\ \hline
+Hassanuzzaman et al. \cite{hassanuzzaman2025} & CNN 1D avec attention sur MFCC ; sons d'enfants & Base propre & Exactitude 0,924 (3 s), 0,937 (5 s) \\ \hline
+\textbf{Cette étude} & TC-ResNet8, 25\,056 paramètres, 0,43 M de MACs, 24,5 Ko en int8 & LODO ; plis aléatoires & \textbf{0,642} ; 0,818 \\ \hline
+\end{tabular}
+\end{center}
+\end{table*}
+
+\subsection{Déploiement embarqué et compression}\label{sec-embedded}
+
+% À COMPLÉTER PAR L'ÉQUIPE (déploiement embarqué, compression, mesures sur carte).
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Discussion}
+
+Le résultat principal est un compromis plutôt qu'un record. Avec un protocole inter-bases strict, un réseau de 25 K paramètres atteint 0,642, au-dessus des 0,59 de l'algorithme de référence du challenge, avec une fraction du calcul de deux autres architectures publiées, et il garde cette précision après la quantification int8. Le résultat reste toutefois modeste en valeur absolue et inégal selon les bases : la base f est presque toujours classée anormale, et les bases a et b restent autour de 0,6. Les bases diffèrent par leurs capteurs et leurs conditions d'enregistrement, et notre analyse montre qu'une partie de cette signature de la source survit à la normalisation. Le modèle livré, entraîné sur les bases b à f et validé sur a, n'a qu'une sensibilité de 0,41 au seuil de 0,5 ; le MAcc varie peu entre les seuils 0,5 et 0,3, donc choisir le seuil revient à choisir entre anormaux ratés et fausses alertes, ce qui dépend du coût de chaque erreur et n'a pas été fait ici.
+
+L'étude de la profondeur et des autres familles nuance ce résultat. La précision plafonne dès 6 couches, donc aller plus profond coûte du calcul et de la mémoire sans rien apporter, et aller moins profond (4 couches) perd environ 0,03. Aucune des autres familles ne fait significativement mieux, mais aucune n'est significativement moins bonne après correction non plus : le réseau sans raccourcis (0,651) et la régression logistique (0,624 avec 79 paramètres) restent dans le bruit de TC-ResNet8. Ce qui distingue TC-ResNet8 est donc moins son score que son profil de coût : une activation maximale de 1,7 Ko, un calcul fixe et régulier, une latence de 41 ms par enregistrement sur un PC, là où le réseau récurrent, de précision proche, en demande 177 ms. Pour un dispositif très contraint, TC-ResNet6 ou la régression logistique seraient des candidats sérieux, et un TC-ResNet4 distillé (4 K paramètres, 0,635) mérite d'être confirmé avec plus de données.
+
+Les limites de l'étude doivent rester en tête. (i) L'avantage sur Deng et Noman est constant mais non significatif à 5\,\% après correction, et les réseaux de comparaison sont des réimplémentations simplifiées et non réglées, alors que notre largeur a été réglée en LODO sur les mêmes six bases : le résultat est probablement un peu optimiste. (ii) Les coûts sont mesurés sur PC, avec des temps qui varient d'environ 30\,\% d'une séance à l'autre (seul l'ordre de grandeur compte pour le lot de 1) et la quantification est simulée ; la latence réelle et le pic de RAM sur une carte restent à mesurer. (iii) La normalisation des MFCC utilise les statistiques de l'enregistrement entier, ce qui demande un enregistrement complet sur un dispositif ; des statistiques glissantes ou par fenêtre sont possibles mais non testées. (iv) Il n'y a pas d'identifiant patient, donc les scores en plis aléatoires sont optimistes, et la vérification des doublons ne détecte que les copies exactes. (v) L'étiquette est donnée pour l'enregistrement entier, donc certaines fenêtres d'un enregistrement anormal peuvent être normales ; retirer les fenêtres suspectes n'a pas aidé dans nos essais. (vi) L'entraînement sur GPU n'est pas déterministe : deux exécutions avec la même graine diffèrent d'environ 0,03 de MAcc, d'où nos moyennes sur plusieurs graines et nos différences appariées.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Conclusion et perspectives}
+
+Nous avons adapté TC-ResNet8 à la classification de PCG et l'avons évalué en laissant une base entière de côté. Il atteint un MAcc de 0,642 avec 25\,056 paramètres, 0,43 M de MACs et 24,5 Ko de poids en int8, et la quantification int8 ne réduit pas cette précision de façon mesurable. Il demande quatre à cinq fois moins d'opérations que deux architectures de la littérature réimplémentées et entraînées de la même façon, avec un gain de précision constant mais non significatif. L'étude de la profondeur montre que la précision plafonne dès 6 couches alors que le coût continue de croître, et la comparaison avec un perceptron, un réseau récurrent, un transformeur et trois classifieurs classiques ne fait ressortir aucun modèle significativement meilleur ; l'intérêt de TC-ResNet8 est son profil de coût. La distillation d'un ensemble de TC-ResNet8 vers un réseau de 4 K paramètres redonne 0,025 de MAcc (0,635), sans que ce gain soit significatif. Deux optimisations sans réentraînement réduisent encore le modèle : des poids de 3 bits en moyenne (10,7 Ko au lieu de 25,7 Ko en int8) sans perte moyenne mesurable, et une décision après environ 6 fenêtres au lieu de 21 avec une perte de MAcc de 0,009 ; en version déployable (normalisation causale), la perte monte à 0,036. Par rapport aux travaux légers récents, il utilise beaucoup moins d'opérations et est évalué avec un protocole plus strict.
+
+Les perspectives comprennent le déploiement sur un microcontrôleur ou une carte monocarte avec mesure de la latence, de l'énergie et de la RAM, une compression plus poussée (élagage, largeurs de bits plus faibles, distillation confirmée sur davantage de données), une version au fil de l'eau de la normalisation par enregistrement, un seuil de décision choisi sur des données de validation, et un jeu d'enregistrements plus grand et mieux documenté, idéalement avec des identifiants patient.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\bibliographystyle{ieee}
+\bibliography{references}
+
+\end{document}

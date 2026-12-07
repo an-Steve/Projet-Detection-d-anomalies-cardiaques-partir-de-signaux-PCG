@@ -39,12 +39,12 @@ Le dossier `validation/` du jeu de données n'est pas utilisé : ses 301 fichier
 
 ## Objectifs
 1. **Un modèle léger dès la conception** : une architecture économe en paramètres et en calcul, et un prétraitement peu coûteux (filtrage, fenêtrage, MFCC).
-2. **Mesurer le coût et la compression** : taille, MACs/FLOPs, mémoire, temps d'inférence et quantification int8, avec la perte de précision qui va avec. Pruning, distillation et déploiement sur carte restent à faire.
+2. **Mesurer le coût et la compression** : taille, MACs/FLOPs, mémoire, temps d'inférence, effet de la profondeur, comparaison avec d'autres familles de modèles, quantification (int8 puis mixte 2 à 8 bits), distillation et décision anticipée, avec la perte de précision qui va avec. Pruning et déploiement sur carte restent à faire.
 
 L'objectif n'est pas d'avoir le meilleur score du challenge (environ 0,86 avec des modèles lourds), mais un bon compromis entre précision et coût.
 
 ## Pipeline
-Données PhysioNet → prétraitement et fenêtres de 2,5 s → MFCC → TC-ResNet8 → comparaison avec trois autres réseaux → quantification int8 → (à faire) déploiement sur carte
+Données PhysioNet → prétraitement et fenêtres de 2,5 s → MFCC → TC-ResNet8 → comparaison avec d'autres réseaux et d'autres familles de modèles → profondeur, distillation, quantification, décision anticipée → (à faire) déploiement sur carte
 
 ## Métrique
 **MAcc = (sensibilité + spécificité) / 2**, la métrique officielle du challenge : elle ne favorise pas la classe majoritaire (répondre « toujours normal » donne 0,5). On rapporte aussi l'AUC.
@@ -55,10 +55,10 @@ Données PhysioNet → prétraitement et fenêtres de 2,5 s → MFCC → TC-ResN
 pip install -r requirements.txt
 python -m pcg.mfcc                              # calcule les MFCC (une seule fois)
 python -m pcg.train --pli lodo_b                # entraîne et teste sur un pli
-python -m pcg.train --modele deng --pli lodo_b  # autre réseau (rubin, noman, deng)
+python -m pcg.train --modele deng --pli lodo_b  # autre réseau (voir pcg/modele.py : rubin, noman, deng, tcresnet4..12, mlp, cnn1d, gru, transformeur)
 python -m pcg.train --pli tout                  # modèle final -> models/meilleur_modele.pt
-python -m pcg.rapport                           # tableaux de résultats -> results/rapport_*.csv
 python -m pcg.figures                           # schémas -> results/figures/
+bash scripts/lancer_cout.sh                     # régénère coûts, tests, figures et optimisations sans réentraîner
 python -m pcg.predire fichier.wav               # normal ou anormal pour un enregistrement
 python -m pytest                                # tests
 ```
@@ -72,21 +72,26 @@ Chaque exécution ajoute une ligne à `results/resultats.csv`.
 |---|---|
 | `pcg/donnees.py` | lit la base et fabrique les plis |
 | `pcg/mfcc.py` | signal vers MFCC (13 × 75 par fenêtre de 2,5 s) |
-| `pcg/modele.py` | TC-ResNet8 (25 056 paramètres, 0,43 M MACs) et les trois réseaux de comparaison |
-| `pcg/train.py` | entraînement et métriques (MAcc, sensibilité, spécificité, AUC) |
+| `pcg/modele.py` | TC-ResNet8 (25 056 paramètres, 0,43 M MACs), TC-ResNet de 4 à 12 couches, les trois réseaux de comparaison (Rubin, Noman, Deng) et quatre autres familles (perceptron, CNN 1D sans raccourcis, GRU, transformeur) |
+| `pcg/train.py` | entraînement (avec option de distillation) et métriques (MAcc, sensibilité, spécificité, AUC) |
 | `pcg/predire.py` | prédiction à partir d'un fichier .wav |
-| `pcg/rapport.py`, `pcg/figures.py` | tableaux et schémas des résultats |
+| `pcg/figures.py` | schémas des résultats |
 | `pcg/cout.py` | taille, MACs/FLOPs, mémoire, temps d'inférence des quatre réseaux (figure 6) |
 | `pcg/analyse.py` | calcul par couche (figure 7) et tests statistiques appariés (figure 8) |
 | `pcg/metriques.py` | matrice de confusion, AUPRC, IC bootstrap en LODO et test des fenêtres sur le modèle final (figure 10) |
 | `pcg/equilibrage.py` | poids d'équilibrage par base et par classe : tableau et figure 11 |
 | `pcg/quantification.py` | quantification int8 après entraînement (BN fusionnées, poids et activations) : taille réelle et perte de MAcc en LODO |
+| `pcg/profondeur.py` | effet de la profondeur, comparaison avec les autres familles, coût et latence de tous les modèles (figures 12 et 13) |
+| `pcg/classiques.py` | régression logistique, SVM et forêt aléatoire sur les mêmes fenêtres, en LODO |
+| `pcg/distillation.py` | distillation de TC-ResNet8 vers TC-ResNet4 et TC-ResNet6 (figure 14) |
+| `pcg/optimisation.py` | quantification mixte des poids et décision anticipée, sans réentraînement (figures 15 et 16) |
 | `pcg/litterature.py` | scores publiés selon le protocole, comparés aux nôtres (figure 9) |
 | `pcg/variantes.py` | deux variantes d'entraînement testées (augmentation, adversaire) |
 | `tests/` | tests |
-| `scripts/` | séries d'entraînements (comparaison, variantes) |
-| `results/` | résultats (`resultats.csv`, `rapport_*.csv`), figures et prédictions |
+| `scripts/` | séries d'entraînements (comparaison, variantes, profondeur et familles, distillation) et régénération des mesures (`lancer_cout.sh`) |
+| `results/` | résultats (`resultats.csv`, `profondeur/`, `distillation/`, `optimisation_*.csv`), figures et prédictions |
 | `models/` | modèle livré et poids des entraînements de comparaison |
+| `article/` | l'article scientifique (modèle IEEEtran, en français) : `main.tex`, `references.bib`, `ieee.bst`, `figures/` |
 | `docs/rapport.docx` | **le rapport** : choix et raisons, résultats, coût de déploiement, comparaison avec la littérature |
 
 ## Ce qui a été fait
@@ -99,6 +104,9 @@ Chaque exécution ajoute une ligne à `results/resultats.csv`.
 6. **Comparaison** avec trois autres réseaux (Rubin, Noman, Deng), entraînés exactement de la même façon.
 7. **Coût et quantification** : taille, FLOPs, mémoire, temps ; quantification int8 mesurée.
 8. **Variantes** (augmentation, entraînement adversaire) : aucune n'améliore le LODO, la référence est gardée.
+9. **Profondeur et autres familles de modèles** : le MAcc plafonne dès 6 couches ; aucun des 14 autres modèles n'est significativement meilleur ou moins bon que TC-ResNet8.
+10. **Distillation** : TC-ResNet4 (4 041 paramètres) passe de 0,610 à 0,635, gain non significatif.
+11. **Optimisation sans réentraînement** : poids sur 3 bits en moyenne (10,7 Ko) sans perte moyenne mesurable, et décision après environ 5,6 fenêtres au lieu de 21 pour 0,009 de MAcc (borne haute, non déployable en flux).
 
 ### Déséquilibre des données
 
@@ -142,10 +150,11 @@ Réponse au retour de l'enseignant, détaillée dans `docs/rapport.docx` (sectio
 | Poids int8 (Ko) | 24,5 | 37,3 | 22,9 | 9,1 |
 | MACs (M) / FLOPs (M) | 0,43 / 0,86 | 1,75 / 3,51 | 2,16 / 4,32 | 0,21 / 0,41 |
 | Activations max int8 (Ko) | 1,7 | 16,2 | 16,2 | 8,6 |
-| CPU, lot de 64 (ms/fenêtre) | 0,32 | 0,82 | 0,66 | 0,30 |
+| CPU, lot de 1 (ms) | 1,7 | 1,6 | 1,2 | 0,7 |
+| CPU, lot de 64 (ms/fenêtre) | 0,16 | 0,54 | 0,57 | 0,20 |
 | MAcc LODO | 0,642 | 0,585 | 0,589 | 0,570 |
 
-Temps mesurés sur PC (un thread), pas sur carte. En lot de 1 les réseaux sont du même ordre (1 à 3 ms, Python domine) ; en lot de 64, TC-ResNet8 est 2,1 à 2,6 fois plus rapide que Noman et Deng. FLOPs recoupés avec `torch.utils.flop_counter` (qui ignore la LSTM de Deng).
+Temps mesurés sur PC (un thread), pas sur carte. En lot de 1 les réseaux sont du même ordre (0,7 à 1,7 ms, Python domine) ; en lot de 64, TC-ResNet8 est 3,4 à 3,6 fois plus rapide par fenêtre que Deng et Noman. Les temps d'un PC varient d'environ 30 % d'une séance à l'autre : toutes les valeurs viennent d'une même séance (`python -m pcg.profondeur --cout`). FLOPs recoupés avec `torch.utils.flop_counter` (qui ignore la LSTM de Deng).
 
 ![Précision et coût](results/figures/6_cout_deploiement.png)
 
@@ -163,7 +172,92 @@ Aucune perte mesurable. Le fichier int8 réel (`models/tcresnet8_int8.pt`) fait 
 
 ![Scores publiés selon le protocole](results/figures/9_litterature.png)
 
-<<<<<<< HEAD
+## Profondeur et autres familles de modèles
+
+Deux demandes de l'enseignant : voir l'effet de la profondeur sur la performance et le coût, et comparer avec d'autres types de modèles que des CNN sur la carte MFCC. Tout est en LODO, 6 bases x 3 graines = 18 exécutions par modèle, même procédure que TC-ResNet8. Lancement : `bash scripts/lancer_profondeur_familles.sh` et `python -m pcg.classiques` (plusieurs heures sur CPU), puis `python -m pcg.profondeur --cout` (CPU libre) pour les tableaux, les tests et les figures 12 et 13.
+
+**Profondeur de TC-ResNet** (1 à 5 blocs résiduels, 2 couches par bloc) :
+
+| Couches | Paramètres | MACs (M) | CPU lot 1 (ms) | Enregistrement entier (ms) | MAcc LODO |
+|---|---|---|---|---|---|
+| 4 | 4 041 | 0,16 | 0,6 | 21 | 0,610 ± 0,058 |
+| 6 | 10 766 | 0,29 | 1,0 | 27 | 0,641 ± 0,085 |
+| **8 (livré)** | 25 056 | 0,43 | 1,7 | 41 | **0,642** ± 0,089 |
+| 10 | 51 706 | 0,56 | 1,9 | 43 | 0,640 ± 0,115 |
+| 12 | 94 516 | 0,69 | 2,3 | 50 | 0,632 ± 0,126 |
+
+![Effet de la profondeur](results/figures/12_profondeur.png)
+
+Le MAcc plafonne dès 6 couches (4 couches perdent 0,03, non significatif : p = 0,062), alors que paramètres, calcul et latence continuent de croître. TC-ResNet6 fait aussi bien que TC-ResNet8 avec 2,3 fois moins de paramètres.
+
+**Autres familles de modèles** (classiques : 78 statistiques par fenêtre, sans réglage) :
+
+| Modèle | Paramètres | MACs (M) | CPU lot 1 (ms) | Enreg. (ms) | MAcc LODO |
+|---|---|---|---|---|---|
+| CNN 1D sans raccourcis | 23 876 | 0,41 | 1,0 | 28 | 0,651 ± 0,108 |
+| **TC-ResNet8** | 25 056 | 0,43 | 1,7 | 41 | 0,642 ± 0,089 |
+| Régression logistique | 79 | < 0,01 | 0,7 | 23 | 0,624 ± 0,122 |
+| GRU | 10 881 | 0,78 | 9,5 | 177 | 0,624 ± 0,063 |
+| Transformeur | 19 777 | 0,31 | 1,3 | 32 | 0,602 ± 0,106 |
+| SVM (noyau gaussien) | 748 446 | 0,74 | 2,6 | 55 | 0,597 ± 0,070 |
+| Noman | 23 473 | 2,16 | 1,2 | 31 | 0,589 ± 0,069 |
+| Deng | 38 193 | 1,75 | 1,6 | 38 | 0,585 ± 0,075 |
+| Perceptron | 24 145 | 0,02 | 0,2 | 14 | 0,574 ± 0,052 |
+| Rubin | 9 361 | 0,21 | 0,7 | 23 | 0,570 ± 0,104 |
+| Forêt aléatoire | 144 684 | < 0,01 | 15,5 | 282 | 0,544 ± 0,054 |
+
+![Toutes les familles](results/figures/13_familles.png)
+
+Aucun modèle n'est significativement différent de TC-ResNet8 (14 comparaisons, plus petit p corrigé = 0,44). Le même réseau sans raccourcis résiduels fait autant (0,651), une régression logistique à 79 paramètres atteint 0,624, et le réseau récurrent (0,624) est 6 fois plus lent en lot de 1. L'intérêt de TC-ResNet8 est donc son profil de coût (activation maximale de 1,7 Ko, 41 ms par enregistrement), pas son score. La régression logistique et le SVM sont déterministes (6 exécutions) ; le SVM est entraîné sur 12 000 fenêtres tirées au hasard. Détails : `results/profondeur_resultats.csv`, `results/profondeur_cout.csv`.
+
+## Distillation
+
+Un petit réseau (l'élève) apprend à la fois les vraies étiquettes et les probabilités d'un plus gros (le professeur) : perte = 0,5 x BCE(étiquettes) + 0,5 x T² x BCE(scores adoucis), avec T = 2 (valeurs fixées avant les essais, non réglées). Le professeur est la moyenne des 3 TC-ResNet8 déjà entraînés sur le même pli LODO (ils n'ont pas vu la base de test). Lancement : `bash scripts/lancer_distillation.sh` (nécessite `models/comparaison/lodo_*_g1*.pt`), puis `python -m pcg.distillation`.
+
+| Élève | Paramètres | Sans distillation | Avec distillation | Gain | Bases meilleures | p (Wilcoxon) |
+|---|---|---|---|---|---|---|
+| TC-ResNet4 | 4 041 | 0,610 ± 0,058 | 0,635 ± 0,084 | +0,025 | 5/6 | 0,094 |
+| TC-ResNet6 | 10 766 | 0,641 ± 0,085 | 0,650 ± 0,103 | +0,010 | 3/6 | 0,84 |
+
+![Effet de la distillation](results/figures/14_distillation.png)
+
+Le professeur fait 0,651 (les mêmes modèles seuls : 0,634). TC-ResNet4 distillé (0,635) se rapproche de TC-ResNet8 (0,642) avec 6,2 fois moins de paramètres, mais le gain n'est pas significatif (p = 0,094) et vient surtout de la petite base c (31 enregistrements). Piste prometteuse, pas démontrée. Détails : `results/distillation_resultats.csv`.
+
+## Optimisation sans réentraînement : quantification mixte et décision anticipée
+
+Deux optimisations testées sur les 18 modèles LODO déjà entraînés (`python -m pcg.optimisation`, résultats dans `results/optimisation_*.csv`).
+
+**1. Quantification mixte des poids.** Chaque couche reçoit 2 à 8 bits sous un budget de taille. La sensibilité d'une couche est l'erreur du score de sortie quand elle seule est quantifiée (512 fenêtres d'entraînement, aucune étiquette ni donnée de test) ; une allocation gloutonne retire des bits aux couches les moins sensibles.
+
+| Configuration | Fichier (Ko) | Bits moyens | MAcc LODO | Différence avec fp32 (pire exécution) |
+|---|---|---|---|---|
+| fp32 | 97,9 | 32 | 0,634 | - |
+| Uniforme 8 bits | 25,7 | 8,0 | 0,635 | +0,001 (-0,018) |
+| Uniforme 6 bits | 19,7 | 6,0 | 0,635 | +0,000 (-0,033) |
+| Uniforme 4 bits | 13,6 | 4,0 | 0,629 | -0,005 (-0,056) |
+| Uniforme 3 bits | 10,6 | 3,0 | 0,624 | -0,010 (-0,152) |
+| Uniforme 2 bits | 7,6 | 2,0 | 0,508 | -0,127 (-0,324) |
+| Mixte, budget 16 Ko | 15,8 | 4,7 | 0,635 | +0,000 (-0,041) |
+| Mixte, budget 13 Ko | 12,7 | 3,7 | 0,627 | -0,007 (-0,042) |
+| Mixte, budget 11 Ko | 10,7 | 3,0 | 0,632 | -0,002 (-0,060) |
+| Mixte, budget 9 Ko | 8,8 | 2,4 | 0,622 | -0,012 (-0,095) |
+| Mixte, budget 8,5 Ko | 8,3 | 2,2 | 0,582 | -0,052 (-0,223) |
+
+![Quantification mixte](results/figures/15_quantification_mixte.png)
+
+Les poids descendent à 3 bits en moyenne sans perte moyenne mesurable. Avec un budget de 11 Ko (3,0 bits en moyenne), le MAcc est de 0,632, soit -0,002 par rapport au float32 (écart-type des différences appariées 0,041). Le fichier fait 10,7 Ko, 2,4 fois moins que l'int8 uniforme (25,7 Ko). Attention : le pire cas sur les 18 exécutions est -0,060, donc quelques modèles sont dégradés. Écart de +0,008 pour une dispersion de 0,07 : c'est dans le bruit. En revanche elle permet de descendre plus bas : à 9 Ko (2,4 bits), le MAcc reste à 0,622, comme 3 bits uniformes pour 17 % de fichier en moins, alors que 2 bits partout s'effondrent (0,508). Sous 9 Ko la précision chute aussi (0,582 à 8,5 Ko). Les plus grosses couches (celles du dernier bloc, plus de la moitié des poids) descendent à 2 bits ; la couche d'entrée, la couche de sortie et les premiers raccourcis gardent 3,5 à 4 bits. Limites : quantification simulée, poids seulement (les activations en int8 n'ont pas fait perdre de précision, section 5.3), et le coût de lecture de poids sur 2 ou 3 bits sur un microcontrôleur n'est pas mesuré (pas d'instruction native).
+
+**2. Décision anticipée.** Les fenêtres d'un enregistrement (17,5 en moyenne) sont traitées dans l'ordre ; on s'arrête dès que la moyenne courante des probabilités s'écarte assez de 0,5. Le nombre minimal de fenêtres et la marge sont choisis sur la base de validation. Deux normalisations : complète (tout l'enregistrement, borne haute) et causale (fenêtres déjà vues, déployable).
+
+| Normalisation | MAcc, toutes les fenêtres | MAcc, règle anticipée | Fenêtres (moyenne) | Temps estimé (ms) | Écart |
+|---|---|---|---|---|---|
+| Complète (borne haute) | 0,634 | 0,625 | 21,0 -> 5,6 | 48 -> 16 | -0,009 |
+| Causale (déployable) | 0,620 | 0,599 | 21,0 -> 3,4 | 48 -> 12 | -0,022 |
+
+![Décision anticipée](results/figures/16_decision_anticipee.png)
+
+5,6 fenêtres au lieu de 21,0 (73 % de moins), MAcc 0,625 au lieu de 0,634 (-0,009, écart-type 0,024). Temps estimé d'un enregistrement : 48 ms -> 16 ms ; le filtrage du signal entier (5 ms) reste. Elle utilise les statistiques de tout l'enregistrement. Avec la normalisation causale (statistiques des fenêtres déjà vues), le MAcc baisse déjà de 0,014 avec toutes les fenêtres (0,620), puis de 0,022 avec la règle (0,599 avec 3,4 fenêtres, environ 12 ms). Par rapport au modèle de référence, la version déployable perd 0,036 (écart-type 0,042, pire exécution -0,164). Les modèles n'ont pas été réentraînés avec la normalisation causale (une partie de la perte vient de là). Le filtrage du signal est fait dans les deux sens sur l'enregistrement entier : une version en flux demanderait un filtre causal, non testé. Les temps sont ceux d'un PC.
+
 ## Limites
 
 - 3 240 enregistrements ici contre 3 153 annoncés dans le sujet (87 de plus dans la base e, non expliqués). Pas d'identifiant patient.
@@ -172,9 +266,7 @@ Aucune perte mesurable. Le fichier int8 réel (`models/tcresnet8_int8.pt`) fait 
 - Les réglages ont été faits en LODO sur ces mêmes bases : le résultat est un peu optimiste.
 - Mesures de coût sur PC uniquement ; quantification simulée.
 - Le prétraitement (filtre sur le signal entier, normalisation par enregistrement) devra être adapté pour tourner au fil de l'eau sur la carte.
-- Reste à faire : pruning, distillation, déploiement sur carte.
-=======
->>>>>>> origin/main
+- Reste à faire : pruning, distillation confirmée sur plus de données, version en flux (filtre et normalisation causaux), déploiement sur carte.
 
 ## Livrables
 Rapport (`docs/rapport.docx`), code source documenté et reproductible, présentation orale avec démonstration.

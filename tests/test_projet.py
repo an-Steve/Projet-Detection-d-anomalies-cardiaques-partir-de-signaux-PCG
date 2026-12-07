@@ -109,3 +109,65 @@ def test_sauvegarde_et_prediction(tmp_path, monkeypatch):
     attendu = probas(rec, torch.from_numpy(X).float().to(train.DEV)).mean()
     wav = next(BASE.glob("training-a")) / "a0001.wav"
     assert np.isclose(predire.predire(wav, tmp_path / "models" / "meilleur_modele.pt"), attendu, atol=1e-5)
+
+
+def test_profondeur():
+    from pcg.modele import PROFONDEUR, TCResNet
+    comptes = [compter(TCResNet(n))[0] for n in (1, 2, 3, 4, 5)]
+    assert comptes == sorted(comptes) and comptes[2] == 25056   # plus de blocs = plus de paramètres ; 3 blocs = TC-ResNet8
+    assert set(PROFONDEUR) == {"tcresnet4", "tcresnet6", "tcresnet10", "tcresnet12"}
+
+
+def test_autres_familles_comptes():
+    from pcg.modele import GRU, MLP, Transformeur
+    assert compter(MLP())[1] == 975 * 24 + 24 * 24 + 24         # MACs d'un perceptron = nombre de poids
+    assert compter(GRU())[1] == 75 * 3 * 32 * ((13 + 32) + (32 + 32)) + 32  # deux couches récurrentes + couche finale
+    assert compter(Transformeur())[1] > 0
+
+
+def test_distillation(monkeypatch):
+    """Avec alpha = 1 la perte ne dépend pas du professeur ; avec alpha = 0 elle suit le professeur."""
+    from pcg import train
+    X = torch.randn(64, 13, 75, device=train.DEV)
+    y = (torch.rand(64, device=train.DEV) > 0.5).float()
+    w = torch.ones(64, device=train.DEV)
+    prof = torch.randn(64, device=train.DEV) * 3
+    monkeypatch.setattr(train, "EPOQUES", 1)
+    for alpha in (1.0, 0.0):
+        modele, _ = train.ajuster(X, y, w, X, np.array(["a", "b"] * 32), pd.Series({"a": 1, "b": -1}), "tcresnet4", prof=prof, alpha=alpha)
+        assert next(modele.parameters()).isfinite().all()
+
+
+def test_quantification_mixte():
+    from pcg import optimisation as o
+    from pcg.quantification import fusionner_bn
+    m = fusionner_bn(TCResNet8())
+    n = len(o.couches(m))
+    assert n == 11
+    x = torch.randn(8, 13, 75)
+    ref = m(x)
+    assert torch.allclose(o.quantifier(m, [32] * n)(x), ref)               # 32 bits : rien ne change
+    e8, e2 = [((o.quantifier(m, [b] * n)(x) - ref) ** 2).mean() for b in (8, 2)]
+    assert e8 < e2                                                          # moins de bits = plus d'erreur
+    assert o.octets(m, [2] * n) < o.octets(m, [8] * n)
+    erreur = o.sensibilites(m, x)
+    bits = o.allouer(m, erreur, 12 * 1024)
+    assert o.octets(m, bits) <= 12 * 1024 and min(bits) < 8
+
+
+def test_decision_anticipee():
+    from pcg.optimisation import arret, normaliser_causal
+    assert arret(np.array([0.9, 0.9, 0.1, 0.1]), kmin=2, marge=0.3) == (1, 2)    # sûr dès la 2e fenêtre : on s'arrête
+    assert arret(np.array([0.9, 0.1, 0.9, 0.1]), kmin=1, marge=0.35) == (1, 1)
+    assert arret(np.array([0.6, 0.4, 0.55, 0.45]), kmin=1, marge=0.3)[1] == 4    # jamais assez sûr : toutes les fenêtres
+    feats = np.random.randn(6, 13, 75)
+    ids = np.array(["a", "a", "a", "b", "b", "b"])
+    c = normaliser_causal(feats, ids)
+    assert c.shape == feats.shape
+    assert np.allclose(c[2], normaliser_causal(feats[:3], ids[:3])[2])      # la fenêtre 3 n'utilise que les fenêtres 1 à 3
+    assert not np.allclose(c[0], normaliser_enregistrements(feats, ids)[0])
+
+
+def test_classiques():
+    from pcg.classiques import resume
+    assert resume(np.random.randn(5, 13, 75)).shape == (5, 78)

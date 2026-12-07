@@ -7,3 +7,6 @@ python -m pcg.litterature   # results/litterature.csv, figure 9
 python -m pcg.figures       # figures 1, 2, 4 et 5 (la 5 est conservée si les données d'ablation sont absentes)
 python -m pcg.quantification  # results/quantification*.csv, models/tcresnet8_int8.pt (recharge les modèles LODO, ne réentraîne rien)
 python -m pcg.equilibrage      # results/equilibrage.csv, figure 11
+python -m pcg.profondeur --cout   # remesure tous les temps dans une même séance (réécrit les temps de cout_modeles.csv) ; results/profondeur_*.csv, figures 12 et 13
+python -m pcg.distillation    # results/distillation_resultats.csv, figure 14 (lit results/distillation/*.csv)
+python -m pcg.optimisation    # results/optimisation_*.csv, figures 15 et 16 (recharge les modèles LODO, ne réentraîne rien)

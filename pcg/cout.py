@@ -21,7 +21,7 @@ from torch.utils.flop_counter import FlopCounterMode
 
 from .donnees import RACINE
 from .mfcc import DUREE, FS, mfcc, pretraiter
-from .modele import RESEAUX, compter
+from .modele import RESEAUX_BASE, compter
 
 SORTIE = RACINE / "results" / "cout_modeles.csv"
 ESSAIS, CHAUFFE = 500, 50
@@ -68,7 +68,7 @@ def mesurer():
     torch.set_num_threads(1)
     x = torch.randn(1, 13, 75)
     lignes = []
-    for nom, cls in RESEAUX.items():
+    for nom, cls in RESEAUX_BASE.items():
         m = cls().eval()
         params, macs = compter(m)
         flops = flops_torch(m)

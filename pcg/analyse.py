@@ -19,7 +19,7 @@ from scipy.stats import wilcoxon
 
 from .donnees import RACINE
 from .figures import COULEURS, NOMS, enregistrer, hasard
-from .modele import RESEAUX, compter
+from .modele import RESEAUX_BASE, compter
 
 RESULTATS = RACINE / "results"
 
@@ -49,7 +49,7 @@ def couches(modele):
 
 def calcul_par_couche():
     tout = []
-    for nom, cls in RESEAUX.items():
+    for nom, cls in RESEAUX_BASE.items():
         c = couches(cls())
         assert c.macs.sum() == compter(cls())[1], "le détail par couche doit retrouver le total de modele.compter"
         tout.append(c.assign(modele=nom, rang=range(1, len(c) + 1)))

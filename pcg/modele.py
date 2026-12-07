@@ -8,39 +8,45 @@ Les canaux passent de 10 à 15, 20 puis 30 (25 056 paramètres).
 """
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 CANAUX = (10, 15, 20, 30)
+CANAUX_LONGS = (10, 15, 20, 30, 40, 50)  # pour les versions plus profondes : un bloc de plus = un palier de canaux de plus
 
 
 class Bloc(nn.Module):
-    """Bloc résiduel : deux convolutions plus un raccourci qui additionne l'entrée à la sortie."""
+    """Bloc résiduel : deux convolutions plus un raccourci qui additionne l'entrée à la sortie.
+    Avec residuel=False le raccourci est retiré (réseau « plat », pour mesurer ce qu'il apporte)."""
 
-    def __init__(self, c_in, c_out, pas=2):
+    def __init__(self, c_in, c_out, pas=2, residuel=True):
         super().__init__()
+        self.residuel = residuel
         # chemin principal ; pas=2 sur la première convolution divise la durée par 2
         self.conv = nn.Sequential(
             nn.Conv1d(c_in, c_out, 9, pas, 4, bias=False), nn.BatchNorm1d(c_out), nn.ReLU(),
             nn.Conv1d(c_out, c_out, 9, 1, 4, bias=False), nn.BatchNorm1d(c_out))
-        # le raccourci (convolution de taille 1) remet l'entrée à la même forme que le chemin principal
-        self.raccourci = nn.Sequential(nn.Conv1d(c_in, c_out, 1, pas, bias=False), nn.BatchNorm1d(c_out))
+        if residuel:
+            # le raccourci (convolution de taille 1) remet l'entrée à la même forme que le chemin principal
+            self.raccourci = nn.Sequential(nn.Conv1d(c_in, c_out, 1, pas, bias=False), nn.BatchNorm1d(c_out))
 
     def forward(self, x):
-        return torch.relu(self.conv(x) + self.raccourci(x))
+        y = self.conv(x)
+        return torch.relu(y + self.raccourci(x)) if self.residuel else torch.relu(y)
 
 
-class TCResNet8(nn.Module):
-    """Une convolution d'entrée, trois blocs résiduels qui divisent la durée par 2 (75 -> 38 -> 19 -> 10 instants),
-    moyenne sur le temps, puis une couche linéaire qui donne le score de la fenêtre."""
+class TCResNet(nn.Module):
+    """Une convolution d'entrée, n_blocs blocs résiduels qui divisent chacun la durée par 2 (75 -> 38 -> 19 -> 10 -> 5 -> 3),
+    moyenne sur le temps, puis une couche linéaire qui donne le score de la fenêtre.
+    Nombre de couches de calcul = 2 * n_blocs + 2 (convolution d'entrée, deux par bloc, couche linéaire) : 3 blocs = 8 couches."""
 
-    def __init__(self):
+    def __init__(self, n_blocs=3, residuel=True):
         super().__init__()
-        c = CANAUX
+        c = CANAUX_LONGS[:n_blocs + 1]
         # première convolution : 13 MFCC -> 10 canaux
         self.entree = nn.Sequential(nn.Conv1d(13, c[0], 3, 1, 1, bias=False), nn.BatchNorm1d(c[0]), nn.ReLU())
-        # trois blocs : 10 -> 15 -> 20 -> 30 canaux
-        self.blocs = nn.Sequential(Bloc(c[0], c[1]), Bloc(c[1], c[2]), Bloc(c[2], c[3]))
-        # couche finale : 30 valeurs -> 1 score
-        self.sortie = nn.Linear(c[3], 1)
+        self.blocs = nn.Sequential(*[Bloc(c[i], c[i + 1], residuel=residuel) for i in range(n_blocs)])
+        # couche finale : dernier nombre de canaux -> 1 score
+        self.sortie = nn.Linear(c[-1], 1)
 
     def caracteristiques(self, x):
         # moyenne sur le temps : une valeur par canal
@@ -48,6 +54,13 @@ class TCResNet8(nn.Module):
 
     def forward(self, x):
         return self.sortie(self.caracteristiques(x)).squeeze(1)
+
+
+class TCResNet8(TCResNet):
+    """Le réseau livré : trois blocs, canaux 10 -> 15 -> 20 -> 30 (25 056 paramètres)."""
+
+    def __init__(self):
+        super().__init__(3)
 
 
 class Rubin(nn.Module):
@@ -103,7 +116,82 @@ class Deng(nn.Module):
         return self.sortie(self.lstm(x)[0].mean(dim=1)).squeeze(1)
 
 
-RESEAUX = {"tcresnet8": TCResNet8, "rubin": Rubin, "noman": Noman, "deng": Deng}
+class Attention(nn.Module):
+    """Auto-attention à plusieurs têtes (une seule couche de projection pour q, k, v)."""
+
+    def __init__(self, dim, tetes):
+        super().__init__()
+        self.tetes = tetes
+        self.qkv, self.proj = nn.Linear(dim, 3 * dim), nn.Linear(dim, dim)
+
+    def forward(self, x):
+        n, t, d = x.shape
+        q, k, v = self.qkv(x).view(n, t, 3, self.tetes, d // self.tetes).permute(2, 0, 3, 1, 4)
+        y = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(n, t, d)
+        return self.proj(y)
+
+
+class Transformeur(nn.Module):
+    """Petit transformeur : la carte 13 x 75 est coupée en 15 morceaux de 5 instants (65 valeurs), projetés en 32 dimensions,
+    puis deux couches d'attention (4 têtes) avec réseau dense de 64 neurones, moyenne sur les morceaux et couche finale."""
+
+    def __init__(self, dim=32, couches=2, tetes=4, morceau=5):
+        super().__init__()
+        self.morceau = morceau
+        n = 75 // morceau
+        self.embed = nn.Linear(13 * morceau, dim)
+        self.position = nn.Parameter(torch.zeros(1, n, dim))
+        self.couches = nn.ModuleList()
+        for _ in range(couches):
+            self.couches.append(nn.ModuleDict(dict(
+                n1=nn.LayerNorm(dim), att=Attention(dim, tetes), n2=nn.LayerNorm(dim),
+                ffn=nn.Sequential(nn.Linear(dim, 2 * dim), nn.GELU(), nn.Linear(2 * dim, dim)))))
+        self.fin = nn.LayerNorm(dim)
+        self.sortie = nn.Linear(dim, 1)
+
+    def forward(self, x):
+        n = x.shape[0]
+        x = x.view(n, 13, -1, self.morceau).permute(0, 2, 1, 3).reshape(n, -1, 13 * self.morceau)  # (lot, 15, 65)
+        x = self.embed(x) + self.position
+        for c in self.couches:
+            x = x + c["att"](c["n1"](x))
+            x = x + c["ffn"](c["n2"](x))
+        return self.sortie(self.fin(x).mean(dim=1)).squeeze(1)
+
+
+class GRU(nn.Module):
+    """Réseau récurrent : une GRU de 32 unités à deux couches lit les 75 instants (13 MFCC chacun), moyenne sur le temps, couche finale."""
+
+    def __init__(self):
+        super().__init__()
+        self.gru = nn.GRU(13, 32, num_layers=2, batch_first=True)
+        self.sortie = nn.Linear(32, 1)
+
+    def forward(self, x):
+        return self.sortie(self.gru(x.transpose(1, 2))[0].mean(dim=1)).squeeze(1)
+
+
+class MLP(nn.Module):
+    """Perceptron : la carte 13 x 75 aplatie (975 valeurs), deux couches cachées de 24 neurones. Aucune notion de temps."""
+
+    def __init__(self):
+        super().__init__()
+        self.corps = nn.Sequential(nn.Flatten(), nn.Linear(975, 24), nn.BatchNorm1d(24), nn.ReLU(), nn.Dropout(0.3),
+                                   nn.Linear(24, 24), nn.BatchNorm1d(24), nn.ReLU())
+        self.sortie = nn.Linear(24, 1)
+
+    def forward(self, x):
+        return self.sortie(self.corps(x)).squeeze(1)
+
+
+RESEAUX_BASE = {"tcresnet8": TCResNet8, "rubin": Rubin, "noman": Noman, "deng": Deng}  # les quatre réseaux de la comparaison principale
+RESEAUX = dict(RESEAUX_BASE)  # tous les réseaux entraînables (complété ci-dessous)
+# profondeur : même famille, de 1 à 5 blocs (4 à 12 couches) ; cnn1d = TC-ResNet8 sans raccourcis
+PROFONDEUR = {f"tcresnet{2 * n + 2}": (lambda n=n: TCResNet(n)) for n in (1, 2, 4, 5)}
+# autres familles de réseaux : perceptron, convolutions 1D sans raccourcis, récurrent, attention
+FAMILLES = {"mlp": MLP, "cnn1d": lambda: TCResNet(3, residuel=False), "gru": GRU, "transformeur": Transformeur}
+RESEAUX.update(PROFONDEUR)
+RESEAUX.update(FAMILLES)
 
 
 def compter(modele):
@@ -122,11 +210,20 @@ def compter(modele):
             # 4 portes, par instant et par sens : entrée -> porte et état caché -> porte
             sens = 2 if m.bidirectional else 1
             macs.append(entree[0].shape[1] * sens * 4 * m.hidden_size * (m.input_size + m.hidden_size))
+        elif isinstance(m, nn.GRU):
+            # 3 portes, par instant, par couche : entrée -> porte et état caché -> porte
+            h = m.hidden_size
+            macs.append(entree[0].shape[1] * sum(3 * h * ((m.input_size if i == 0 else h) + h) for i in range(m.num_layers)))
+        elif isinstance(m, Attention):
+            # produits q.k et attention.v : 2 * instants^2 * dimension (les projections sont des couches linéaires comptées à part)
+            t, d = entree[0].shape[1], entree[0].shape[2]
+            macs.append(2 * t * t * d)
         else:
-            macs.append(m.in_features * m.out_features)
+            # couche linéaire appliquée à chaque instant s'il y en a plusieurs (transformeur)
+            macs.append(sortie.numel() // m.out_features * m.in_features * m.out_features)
 
     hooks = [m.register_forward_hook(hook) for m in modele.modules()
-             if isinstance(m, (nn.Conv1d, nn.Conv2d, nn.LSTM, nn.Linear))]
+             if isinstance(m, (nn.Conv1d, nn.Conv2d, nn.LSTM, nn.GRU, nn.Linear, Attention))]
     modele.eval()
     with torch.no_grad():
         modele(torch.zeros(1, 13, 75, device=next(modele.parameters()).device))  # une fenêtre vide suffit pour compter
