@@ -270,3 +270,5 @@ Les poids descendent à 3 bits en moyenne sans perte moyenne mesurable. Avec un 
 
 ## Livrables
 Rapport (`docs/rapport.docx`), code source documenté et reproductible, présentation orale avec démonstration.
+
+## Articles
