@@ -272,3 +272,5 @@ Les poids descendent à 3 bits en moyenne sans perte moyenne mesurable. Avec un 
 Rapport (`docs/rapport.docx`), code source documenté et reproductible, présentation orale avec démonstration.
 
 ## Articles
+[IEEE_Conference_Template__1_-1.pdf](https://github.com/user-attachments/files/36112886/IEEE_Conference_Template__1_-1.pdf)
+
