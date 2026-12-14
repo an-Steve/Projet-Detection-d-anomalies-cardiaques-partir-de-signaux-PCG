@@ -114,6 +114,12 @@ Chaque exécution ajoute une ligne à `results/resultats.csv`.
 
 ![Équilibrage](results/figures/11_equilibrage.png)
 
+### Choix architecturaux (TC-ResNet8)
+
+- **Convolutions temporelles 1D sur 13 MFCC** : contrairement aux CNN 2D (Rubin, Noman) qui traitent la carte MFCC comme une image, les 13 coefficients cepstraux sont vus comme des canaux d'entrée. L'axe cepstral n'étant pas invariant par translation, éviter les convolutions 2D réduit les MACs d'un facteur 4 à 5 et surtout le pic mémoire d'activations à **1,7 Ko** en int8 (contre 8,6 à 16,2 Ko en 2D).
+- **Champ récepteur et invariance de phase** : la convolution d'entrée (noyau 3) suivie de 3 blocs résiduels (noyau 9, pas 2 ; canaux 10 → 15 → 20 → 30) couvre plusieurs cycles cardiaques, et le *Global Average Pooling* temporel final évite toute segmentation S1/S2.
+- **Fusion Conv+BN sans perte** : toutes les convolutions utilisent `bias=False` avant `BatchNorm1d`, permettant une fusion exacte à l'inférence ; le spectre PCG utile étant sous 400 Hz, 13 MFCC (au lieu de 40) réduisent le modèle de 66 K à 25 056 paramètres.
+
 ## Résultats
 
 Moyenne sur 3 graines, calcul par enregistrement.
@@ -291,6 +297,13 @@ Les poids descendent à 3 bits en moyenne sans perte moyenne mesurable. Avec un 
 
 L'architecture 1D de TC-ResNet8 sur les 13 MFCC réduit le pic mémoire d'activations à **1,7 Ko** en int8 (5 à 10 fois moins que les CNN 2D à 8,6–16,2 Ko) tout en permettant la fusion exacte Conv+BN (`bias=False`). Sur cible embarquée (ARM Cortex-M4/M7, ESP32), le prétraitement (filtrage 5,05 ms + MFCC 0,29 ms/fenêtre) constitue un plancher incompressible d'environ 10 ms par enregistrement.
 
+## Contributions scientifiques et discussion
+
+1. **Évaluation stricte sans fuite** : quantification de l'écart entre validation aléatoire (0,818) et LODO strict (0,642), avec vérification MD5 de l'absence de doublons entre entraînement et test.
+2. **Banc d'essai multi-familles (15 modèles)** : démonstration statistiquement testée (Wilcoxon apparié + Bonferroni) que les CNN 1D temporels (TC-ResNet8/6, CNN 1D) offrent le meilleur profil coût/latence/mémoire (1,7 Ko d'activations, 41 ms/enreg. contre 177 ms pour GRU).
+3. **Rôle et limites de la normalisation** : la normalisation par enregistrement apporte +0,136 de MAcc en LODO, mais laisse subsister une signature de source (0,57) et un décalage de calibration du seuil 0,5 entre bases (faux négatifs sur `a`, faux positifs sur `f` et `b`).
+4. **Compromis clinique et front de Pareto** : sur le front précision-coût se détachent la régression logistique (79 params, 0,624), TC-ResNet6 (10,8 K params, 0,641), TC-ResNet8 (25,1 K params, 0,642) et CNN 1D sans raccourcis (23,9 K params, 0,651). Le choix du seuil de décision reste un arbitrage applicatif entre faux négatifs et fausses alertes.
+
 ## Limites
 
 - 3 240 enregistrements ici contre 3 153 annoncés dans le sujet (87 de plus dans la base e, non expliqués). Pas d'identifiant patient.
@@ -302,7 +315,7 @@ L'architecture 1D de TC-ResNet8 sur les 13 MFCC réduit le pic mémoire d'activa
 - Reste à faire : pruning, distillation confirmée sur plus de données, version en flux (filtre et normalisation causaux), déploiement sur carte.
 
 ## Livrables
-Rapport (`docs/rapport.docx`), code source documenté et reproductible, présentation orale avec démonstration.
+Article scientifique IEEE (`article/main.tex`), rapport (`docs/rapport.docx`), code source documenté et reproductible, présentation orale avec démonstration.
 
 ## Articles
 [IEEE_Conference_Template__1_-1.pdf](https://github.com/user-attachments/files/36112886/IEEE_Conference_Template__1_-1.pdf)
