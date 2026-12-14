@@ -140,6 +140,24 @@ En LODO, TC-ResNet8 gagne sur les 6 bases contre Deng et Noman (écart moyen +0,
 
 ![MAcc en LODO base par base](results/figures/2_lodo_par_base.png)
 
+### Généralisation inter-bases et analyse des erreurs
+
+Sur les 18 modèles réentraînés pour sauvegarder les probabilités par enregistrement (`results/metriques_lodo.csv`, MAcc moyen 0,634 contre 0,642 sur les exécutions initiales, dans la variabilité GPU de ~0,03), l'analyse par base montre deux régimes d'erreur opposés liés au décalage de calibration du seuil 0,5 :
+
+| Base | Enreg. | % anorm. | MAcc [IC 95 %] | Se | Sp | AUC | VP / FN / VN / FP |
+|---|---|---|---|---|---|---|---|
+| a | 409 | 71,4 | 0,601 [0,565 ; 0,629] | 0,326 | 0,875 | 0,657 | 95,3 / 196,7 / 102,3 / 14,7 |
+| b | 490 | 21,2 | 0,585 [0,542 ; 0,624] | 0,737 | 0,434 | 0,668 | 76,7 / 27,3 / 167,3 / 218,7 |
+| c | 31 | 77,4 | 0,794 [0,694 ; 0,886] | 0,778 | 0,810 | 0,923 | 18,7 / 5,3 / 5,7 / 1,3 |
+| d | 55 | 50,9 | 0,665 [0,551 ; 0,775] | 0,762 | 0,568 | 0,726 | 21,3 / 6,7 / 15,3 / 11,7 |
+| e | 2 141 | 8,5 | 0,619 [0,592 ; 0,644] | 0,601 | 0,637 | 0,676 | 110,0 / 73,0 / 1 247,3 / 710,7 |
+| f | 114 | 29,8 | 0,542 [0,521 ; 0,571] | 1,000 | 0,083 | 0,600 | 34,0 / 0,0 / 6,7 / 73,3 |
+
+- **Base `a`** : sous-prédiction ($\bar{p}_0 = 0{,}270$, $\bar{p}_1 = 0{,}396$), forte proportion de faux négatifs ($\text{Se}=0{,}326$).
+- **Bases `f` et `b`** : sur-prédiction ($\bar{p}_0 = 0{,}813$, $\bar{p}_1 = 0{,}886$ sur `f`), forte proportion de faux positifs ($\text{Sp}=0{,}083$ sur `f`, $0{,}434$ sur `b`).
+- **Base `e`** : 66 % des enregistrements mais 8,5 % d'anormaux ; elle génère à elle seule 69 % des faux positifs cumulés (710,7 / 1 030,3).
+- Dans toutes les bases, l'AUC reste $\ge 0{,}600$ et $\bar{p}_1 > \bar{p}_0$ : la perte en LODO vient donc autant d'un **décalage de calibration inter-bases** que d'une perte de pouvoir discriminant.
+
 ## Légèreté et coût : TC-ResNet8 face aux autres
 
 Réponse au retour de l'enseignant, détaillée dans `docs/rapport.docx` (sections 5 à 7). `bash scripts/lancer_cout.sh` régénère les mesures sans réentraîner.
@@ -256,7 +274,22 @@ Les poids descendent à 3 bits en moyenne sans perte moyenne mesurable. Avec un 
 
 ![Décision anticipée](results/figures/16_decision_anticipee.png)
 
-5,6 fenêtres au lieu de 21,0 (73 % de moins), MAcc 0,625 au lieu de 0,634 (-0,009, écart-type 0,024). Temps estimé d'un enregistrement : 48 ms -> 16 ms ; le filtrage du signal entier (5 ms) reste. Elle utilise les statistiques de tout l'enregistrement. Avec la normalisation causale (statistiques des fenêtres déjà vues), le MAcc baisse déjà de 0,014 avec toutes les fenêtres (0,620), puis de 0,022 avec la règle (0,599 avec 3,4 fenêtres, environ 12 ms). Par rapport au modèle de référence, la version déployable perd 0,036 (écart-type 0,042, pire exécution -0,164). Les modèles n'ont pas été réentraînés avec la normalisation causale (une partie de la perte vient de là). Le filtrage du signal est fait dans les deux sens sur l'enregistrement entier : une version en flux demanderait un filtre causal, non testé. Les temps sont ceux d'un PC.
+5,6 fenêtres au lieu de 21,0 (73 % de moins ; moyenne pondérée par base, d'où 21,0 fenêtres et 48 ms contre 17,5 fenêtres et 41 ms dans les tableaux précédents), MAcc 0,625 au lieu de 0,634 (-0,009, écart-type 0,024). Temps estimé d'un enregistrement : 48 ms -> 16 ms ; le filtrage du signal entier (5 ms) reste. Elle utilise les statistiques de tout l'enregistrement. Avec la normalisation causale (statistiques des fenêtres déjà vues), le MAcc baisse déjà de 0,014 avec toutes les fenêtres (0,620), puis de 0,022 avec la règle (0,599 avec 3,4 fenêtres, environ 12 ms). Par rapport au modèle de référence, la version déployable perd 0,036 (écart-type 0,042, pire exécution -0,164). Les modèles n'ont pas été réentraînés avec la normalisation causale (une partie de la perte vient de là). Le filtrage du signal est fait dans les deux sens sur l'enregistrement entier : une version en flux demanderait un filtre causal, non testé. Les temps sont ceux d'un PC.
+
+## Synthèse des optimisations et adéquation embarquée
+
+| Stratégie | Configuration | Taille poids | Calcul / Fenêtres | MAcc | Δ MAcc |
+|---|---|---|---|---|---|
+| Réduction de profondeur | TC-ResNet6 (2 blocs) | 10,5 Ko (int8) | 0,29 M MACs (-33 %) | 0,641 | -0,001 |
+| Distillation | TC-ResNet4 distillé | 3,9 Ko (int8) | 0,16 M MACs (-63 %) | 0,635 | -0,007 |
+| PTQ uniforme int8 | Poids + activations int8 | 25,7 Ko (34,5 Ko total) | 0,43 M MACs | 0,636 | +0,002 |
+| PTQ mixte (2-8 bits) | Budget 11 Ko (3,0 bits moy.) | 10,7 Ko (-58 %) | 0,43 M MACs | 0,632 | -0,002 |
+| Décision anticipée (complète) | k_min et marge sur val. | 25,7 Ko | 5,6 fen./enreg. (-73 %) | 0,625 | -0,009 |
+| Décision anticipée (causale) | Flux déployable sans réentr. | 25,7 Ko | 3,4 fen./enreg. (-84 %) | 0,599 | -0,036 |
+
+*Note de cohérence : 24,5 Ko correspond aux seuls poids int8 (`cout_modeles.csv`), 25,7 Ko inclut les échelles et biais float32 par canal (`optimisation_quantification.csv`), et 34,5 Ko est la taille totale du fichier `models/tcresnet8_int8.pt`.*
+
+L'architecture 1D de TC-ResNet8 sur les 13 MFCC réduit le pic mémoire d'activations à **1,7 Ko** en int8 (5 à 10 fois moins que les CNN 2D à 8,6–16,2 Ko) tout en permettant la fusion exacte Conv+BN (`bias=False`). Sur cible embarquée (ARM Cortex-M4/M7, ESP32), le prétraitement (filtrage 5,05 ms + MFCC 0,29 ms/fenêtre) constitue un plancher incompressible d'environ 10 ms par enregistrement.
 
 ## Limites
 
