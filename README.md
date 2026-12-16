@@ -345,7 +345,7 @@ L'architecture 1D de TC-ResNet8 sur les 13 MFCC réduit le pic mémoire d'activa
 
 ## Interface de démonstration
 
-Une interface web locale ([`app.py`](app.py)) permet de tester le modèle livré (`models/meilleur_modele.pt`) en comparant en direct **TC-ResNet8 `fp32`** et **`int8`**, avec visualisation du signal filtré, des probabilités fenêtre par fenêtre et de la carte MFCC.
+Une interface web locale ([`app.py`](app.py), configurée avec [`.streamlit/config.toml`](.streamlit/config.toml)) permet de tester le modèle livré (`models/meilleur_modele.pt`) en comparant en direct **TC-ResNet8 `fp32`** et **`int8`**. Elle inclut une page d'ouverture animée, un lecteur audio normalisé accompagné d'une description de ce que l'on entend, un bandeau de verdict coloré (`NORMAL` / `ANORMAL`), des cartes d'indicateurs avec infobulles (`?`), ainsi que la visualisation du signal filtré, du spectre en fréquence (`20–400 Hz`), de l'enveloppe des battements, des probabilités fenêtre par fenêtre et de la carte MFCC.
 
 **Comment lancer la démonstration étape par étape :**
 
@@ -370,8 +370,8 @@ streamlit run app.py
 > ```
 
 3. **Ouvrir l'interface dans votre navigateur** :
-- Page principale : `http://localhost:8501`
-- Ou ouvrir directement un des 2 enregistrements PhysioNet :
+- Page d'ouverture : `http://localhost:8501`
+- Ou ouvrir directement un enregistrement dans le démonstrateur (exemples) :
   - Anormal : `http://localhost:8501/?exemple=physionet_a0001_anormal.wav`
   - Normal : `http://localhost:8501/?exemple=physionet_a0007_normal.wav`
 
@@ -390,10 +390,21 @@ gcc -O2 -Wall -Wextra embarque/tcresnet8_infer.c embarque/main_test.c -lm -o tes
 ./test_embarque
 ```
 
-**Fichiers de test prêts à l'emploi dans [`exemples/`](exemples/)** (sélectionnables directement depuis la barre latérale, en plus du téléversement libre de `.wav`) :
-- [`exemples/physionet_a0001_anormal.wav`](exemples/physionet_a0001_anormal.wav) — enregistrement réel PhysioNet 2016 (`label = 1`, classé **ANORMAL** : `fp32 = 0,5185`, `int8 = 0,5137`)
-- [`exemples/physionet_a0007_normal.wav`](exemples/physionet_a0007_normal.wav) — enregistrement réel PhysioNet 2016 (`label = -1`, classé **NORMAL** : `fp32 = 0,2704`, `int8 = 0,2671`)
-- [`exemples/exemple_synthetique.wav`](exemples/exemple_synthetique.wav) — signal synthétique de test technique
+**Fichiers de test prêts à l'emploi dans [`exemples/`](exemples/)** (11 fichiers `.wav` sélectionnables directement depuis la barre latérale, en plus du téléversement libre de `.wav`) :
+- **5 enregistrements réels PhysioNet 2016 anormaux (`label = 1`)** :
+  - [`exemples/physionet_a0001_anormal.wav`](exemples/physionet_a0001_anormal.wav) — base `a` (**ANORMAL** : `fp32 = 0,5185`, `int8 = 0,5137`)
+  - [`exemples/physionet_a0002_anormal.wav`](exemples/physionet_a0002_anormal.wav) — base `a` (**ANORMAL** : `fp32 = 0,917`, `int8 = 0,916`)
+  - [`exemples/physionet_a0006_anormal.wav`](exemples/physionet_a0006_anormal.wav) — base `a` (**ANORMAL** : `fp32 = 0,884`, `int8 = 0,884`)
+  - [`exemples/physionet_a0014_anormal.wav`](exemples/physionet_a0014_anormal.wav) — base `a` (**ANORMAL** : `fp32 = 0,930`, `int8 = 0,931`)
+  - [`exemples/physionet_c0001_anormal.wav`](exemples/physionet_c0001_anormal.wav) — base `c` (**ANORMAL** : `fp32 = 0,702`, `int8 = 0,701`)
+- **5 enregistrements réels PhysioNet 2016 normaux (`label = -1`)** :
+  - [`exemples/physionet_a0007_normal.wav`](exemples/physionet_a0007_normal.wav) — base `a` (**NORMAL** : `fp32 = 0,2704`, `int8 = 0,2671`)
+  - [`exemples/physionet_a0016_normal.wav`](exemples/physionet_a0016_normal.wav) — base `a` (**NORMAL** : `fp32 = 0,264`, `int8 = 0,261`)
+  - [`exemples/physionet_a0025_normal.wav`](exemples/physionet_a0025_normal.wav) — base `a` (**NORMAL** : `fp32 = 0,302`, `int8 = 0,299`)
+  - [`exemples/physionet_b0002_normal.wav`](exemples/physionet_b0002_normal.wav) — base `b` (**NORMAL** : `fp32 = 0,320`, `int8 = 0,319`)
+  - [`exemples/physionet_d0001_normal.wav`](exemples/physionet_d0001_normal.wav) — base `d` (**NORMAL** : `fp32 = 0,279`, `int8 = 0,274`)
+- **Signal de test technique** :
+  - [`exemples/exemple_synthetique.wav`](exemples/exemple_synthetique.wav) — signal synthétique généré à ~72 bpm (`10 s`, `2 000 Hz`)
 
 <table>
   <tr>
