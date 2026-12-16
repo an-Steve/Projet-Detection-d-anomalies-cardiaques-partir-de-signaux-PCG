@@ -63,8 +63,24 @@ En validation croisée aléatoire (5 plis), TC-ResNet8 atteint **0,818** de MAcc
 
 ---
 
-## 4. Contributions, limites et perspectives
+## 4. Déploiement embarqué (C99) et interface de démonstration
 
-- **Contributions** : (1) quantification stricte de l'écart aléatoire/LODO avec contrôle MD5 ; (2) banc d'essai équitable et testé statistiquement sur 15 modèles ; (3) démonstration du rôle majeur de la normalisation par enregistrement (+0,136 en LODO) et de sa limite (signature de source résiduelle et décalage de calibration) ; (4) cartographie complète des compromis compression/latence.
+- **Export C99 autonome ([`embarque/`](../embarque/README.md))** : généré par `python -m pcg.deploiement` à partir de `models/meilleur_modele.pt` (BatchNorm fusionnées, poids `int8`). Empreinte : **24 645 octets** de poids `int8_t` + **1 648 octets** d'échelles/biais `float32` + 104 octets (`mu`/`sd`), et 4 tampons statiques sans `malloc`, prêt pour ARM Cortex-M (CMSIS-NN) ou ESP32.
+- **Interface web de démonstration ([`app.py`](../app.py))** : lancée par `streamlit run app.py` (`http://localhost:8501`), elle compare en direct **TC-ResNet8 `fp32` vs `int8`** (signal filtré, probabilités par fenêtre, carte MFCC) sur les deux enregistrements réels PhysioNet 2016 placés dans `exemples/` :
+  - [`exemples/physionet_a0001_anormal.wav`](../exemples/physionet_a0001_anormal.wav) (`label = 1`) → **ANORMAL** (`fp32 = 0,5185` | `int8 = 0,5137`)
+  - [`exemples/physionet_a0007_normal.wav`](../exemples/physionet_a0007_normal.wav) (`label = -1`) → **NORMAL** (`fp32 = 0,2704` | `int8 = 0,2671`)
+
+<table>
+  <tr>
+    <td align="center"><img src="../results/figures/18_interface_anormal.png" alt="Interface — physionet_a0001_anormal.wav" width="420"/><br/><sub><b>physionet_a0001_anormal.wav</b> → ANORMAL (int8 : 0,514)</sub></td>
+    <td align="center"><img src="../results/figures/19_interface_normal.png" alt="Interface — physionet_a0007_normal.wav" width="420"/><br/><sub><b>physionet_a0007_normal.wav</b> → NORMAL (int8 : 0,267)</sub></td>
+  </tr>
+</table>
+
+---
+
+## 5. Contributions, limites et perspectives
+
+- **Contributions** : (1) quantification stricte de l'écart aléatoire/LODO avec contrôle MD5 ; (2) banc d'essai équitable et testé statistiquement sur 15 modèles ; (3) démonstration du rôle majeur de la normalisation par enregistrement (+0,136 en LODO) et de sa limite (signature de source résiduelle et décalage de calibration) ; (4) cartographie complète des compromis compression/latence (quantification, distillation, élagage `torch.nn.utils.prune`, décision anticipée), export C99 autonome et démonstrateur Streamlit.
 - **Limites** : largeur de TC-ResNet8 réglée en LODO ; mesures sur PC (~30 % de variance) et quantification simulée ; prétraitement de référence non causal ; absence d'identifiant patient ; étiquetage au niveau de l'enregistrement entier ; non-déterminisme GPU (~0,03).
 - **Perspectives** : réentraînement avec normalisation causale glissante et filtre IIR causal, portage C / CMSIS-NN sur carte pour mesurer RAM, latence et énergie réelles, et élagage structuré + QAT (*Quantization-Aware Training*).
