@@ -85,6 +85,9 @@ Chaque exécution ajoute une ligne à `results/resultats.csv`.
 | `pcg/classiques.py` | régression logistique, SVM et forêt aléatoire sur les mêmes fenêtres, en LODO |
 | `pcg/distillation.py` | distillation de TC-ResNet8 vers TC-ResNet4 et TC-ResNet6 (figure 14) |
 | `pcg/optimisation.py` | quantification mixte des poids et décision anticipée, sans réentraînement (figures 15 et 16) |
+| `pcg/compression.py` | élagage (`torch.nn.utils.prune` L1 global et structuré) et combinaisons (élagage + int8/mixte + décision anticipée) |
+| `pcg/deploiement.py` | export C99 autonome sans `malloc` (`embarque/tcresnet8_int8.h`, `tcresnet8_infer.c`, `main_test.c`) |
+| `embarque/` | code C99 prêt pour compilation PC / ARM Cortex-M / ESP32 |
 | `pcg/litterature.py` | scores publiés selon le protocole, comparés aux nôtres (figure 9) |
 | `pcg/variantes.py` | deux variantes d'entraînement testées (augmentation, adversaire) |
 | `tests/` | tests |
@@ -282,6 +285,27 @@ Les poids descendent à 3 bits en moyenne sans perte moyenne mesurable. Avec un 
 
 5,6 fenêtres au lieu de 21,0 (73 % de moins ; moyenne pondérée par base, d'où 21,0 fenêtres et 48 ms contre 17,5 fenêtres et 41 ms dans les tableaux précédents), MAcc 0,625 au lieu de 0,634 (-0,009, écart-type 0,024). Temps estimé d'un enregistrement : 48 ms -> 16 ms ; le filtrage du signal entier (5 ms) reste. Elle utilise les statistiques de tout l'enregistrement. Avec la normalisation causale (statistiques des fenêtres déjà vues), le MAcc baisse déjà de 0,014 avec toutes les fenêtres (0,620), puis de 0,022 avec la règle (0,599 avec 3,4 fenêtres, environ 12 ms). Par rapport au modèle de référence, la version déployable perd 0,036 (écart-type 0,042, pire exécution -0,164). Les modèles n'ont pas été réentraînés avec la normalisation causale (une partie de la perte vient de là). Le filtrage du signal est fait dans les deux sens sur l'enregistrement entier : une version en flux demanderait un filtre causal, non testé. Les temps sont ceux d'un PC.
 
+## Compression du modèle : techniques, comparatifs et meilleur résultat
+
+Pour faire tenir le modèle sur un microcontrôleur (Flash et SRAM limitées) tout en gardant le meilleur MAcc en LODO, cinq familles de compression ont été étudiées, seules puis combinées (`pcg/compression.py`, `pcg/quantification.py`, `pcg/optimisation.py`, `pcg/distillation.py`) :
+
+1. **Réduction de profondeur** : passage de TC-ResNet8 (3 blocs résiduels) à **TC-ResNet6** (2 blocs) ou **TC-ResNet4** (1 bloc). Cela réduit à la fois les paramètres, la Flash et les MACs.
+2. **Distillation de connaissances** : un ensemble de 3 TC-ResNet8 (professeur) transfère ses probabilités adoucies ($T=2$) vers TC-ResNet4 ou TC-ResNet6 (élève), pour compenser la perte de capacité.
+3. **Quantification post-entraînement (PTQ `int8` et mixte 2–8 bits)** : fusion Conv+BatchNorm puis passage des poids en `int8` (25,7 Ko) ou en précision mixte guidée par sensibilité (10,7 Ko à 3 bits en moyenne) sans réentraînement.
+4. **Élagage (`torch.nn.utils.prune`) et combinaisons** : élagage global non structuré par magnitude L1 (`global_unstructured`) et élagage structuré de filtres (`ln_structured` sur les convolutions internes des blocs), combinés avec la quantification `int8` ou mixte (`python -m pcg.compression --profil`).
+5. **Décision anticipée** : arrêt du calcul dès que la moyenne courante des probabilités des fenêtres s'écarte suffisamment de 0,5, réduisant le nombre de fenêtres traitées par enregistrement.
+
+![Synthèse comparative des techniques de compression](results/figures/17_compression_synthese.png)
+
+*(Les courbes détaillées de chaque technique figurent ci-dessus : `14_distillation.png`, `15_quantification_mixte.png` et `16_decision_anticipee.png`.)*
+
+### Quel est le meilleur résultat ?
+
+- **Meilleur résultat sans perte ni réentraînement (référence embarquée)** : la **quantification uniforme `int8`** obtient **0,636** de MAcc LODO ($+0{,}002$ par rapport au `fp32` à 0,634), divise la taille des poids par ~4 (**25,7 Ko** poids + échelles) et limite le pic d'activations à **1,7 Ko**. C'est la version exportée en C99 autonome dans `embarque/`.
+- **Meilleur compromis global précision / taille / calcul (front de Pareto)** : **TC-ResNet6** atteint **0,641** de MAcc LODO (quasi identique à TC-ResNet8 à 0,642), avec seulement **10,5 Ko** en `int8` ($-57\,\%$ de paramètres) et **0,29 M MACs** ($-33\,\%$ de calcul).
+- **Taille minimale** : **TC-ResNet4 distillé** descend à **3,9 Ko** en `int8` et **0,16 M MACs** (MAcc **0,635**, gain non significatif à $p=0{,}094$), et la **quantification mixte 3 bits** descend à **10,7 Ko** (MAcc **0,632**) sans aucun réentraînement.
+- **Apport des combinaisons avec élagage** (profilage sur les 18 modèles LODO) : combiner **élagage L1 (50 % ou 70 %) + `int8`** réduit la taille compressée `zlib` de **24,8 Ko à 17,9 Ko (-28 %) et 12,8 Ko (-48,5 %)**, tandis que l'**élagage structuré (30 %) + `int8`** abaisse les MACs de **25,7 %** (319 kMACs) au prix d'une dérive des logits nécessitant un réentraînement.
+
 ## Synthèse des optimisations et adéquation embarquée
 
 | Stratégie | Configuration | Taille poids | Calcul / Fenêtres | MAcc | Δ MAcc |
@@ -312,7 +336,7 @@ L'architecture 1D de TC-ResNet8 sur les 13 MFCC réduit le pic mémoire d'activa
 - Les réglages ont été faits en LODO sur ces mêmes bases : le résultat est un peu optimiste.
 - Mesures de coût sur PC uniquement ; quantification simulée.
 - Le prétraitement (filtre sur le signal entier, normalisation par enregistrement) devra être adapté pour tourner au fil de l'eau sur la carte.
-- Reste à faire : pruning, distillation confirmée sur plus de données, version en flux (filtre et normalisation causaux), déploiement sur carte.
+- Reste à faire : confirmer l'élagage + combinaisons sur le jeu complet (`bash scripts/lancer_compression.sh` avec `data/`), distillation confirmée sur plus de données, version en flux (filtre et normalisation causaux), profilage matériel sur carte (`embarque/`).
 
 ## Livrables
 Article scientifique IEEE (`article/main.tex`), rapport (`docs/rapport.docx`), code source documenté et reproductible, présentation orale avec démonstration.
