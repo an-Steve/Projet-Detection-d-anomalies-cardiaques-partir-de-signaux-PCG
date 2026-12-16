@@ -347,24 +347,35 @@ L'architecture 1D de TC-ResNet8 sur les 13 MFCC réduit le pic mémoire d'activa
 
 Une interface web locale ([`app.py`](app.py)) permet de tester le modèle livré (`models/meilleur_modele.pt`) en comparant en direct **TC-ResNet8 `fp32`** et **`int8`**, avec visualisation du signal filtré, des probabilités fenêtre par fenêtre et de la carte MFCC.
 
-**Commandes de démonstration :**
-```bash
-# 1. Interface web Streamlit (ouvrir ensuite http://localhost:8501)
-streamlit run app.py
-# Ou en précisant l'environnement Python :
-python -m streamlit run app.py
-# Accès direct à un des 2 enregistrements dans le navigateur :
-#   http://localhost:8501/?exemple=physionet_a0001_anormal.wav
-#   http://localhost:8501/?exemple=physionet_a0007_normal.wav
+**Comment lancer la démonstration étape par étape :**
 
-# 2. Prédiction en ligne de commande (nécessite data/ pour pcg.donnees, sinon passer par app.py)
+1. **Se placer dans le dossier du projet** :
+```bash
+cd Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG
+```
+
+2. **Lancer l'interface web Streamlit** :
+```bash
+streamlit run app.py
+```
+*(Si `streamlit` n'est pas reconnu, utiliser `python -m streamlit run app.py`.)*
+
+3. **Ouvrir l'interface dans votre navigateur** :
+- Page principale : `http://localhost:8501`
+- Ou ouvrir directement un des 2 enregistrements PhysioNet :
+  - Anormal : `http://localhost:8501/?exemple=physionet_a0001_anormal.wav`
+  - Normal : `http://localhost:8501/?exemple=physionet_a0007_normal.wav`
+
+4. **Autres commandes utiles (en ligne de commande)** :
+```bash
+# Tester la prédiction sans interface (nécessite data/)
 python -m pcg.predire exemples/physionet_a0001_anormal.wav
 python -m pcg.predire exemples/physionet_a0007_normal.wav
 
-# 3. Profilage élagage + quantification sans data/
+# Tester l'élagage + quantification sans data/
 python -m pcg.compression --profil
 
-# 4. Export et test du démonstrateur C99 embarqué (int8, sans malloc)
+# Générer et compiler le code C99 embarqué (sans malloc)
 python -m pcg.deploiement
 gcc -O2 -Wall -Wextra embarque/tcresnet8_infer.c embarque/main_test.c -lm -o test_embarque
 ./test_embarque
