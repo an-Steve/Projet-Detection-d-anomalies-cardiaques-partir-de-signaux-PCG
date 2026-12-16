@@ -362,6 +362,8 @@ streamlit run app.py
 > ```bash
 > # Windows (PowerShell)
 > <chemin_vers_votre_venv>\Scripts\python.exe -m streamlit run app.py
+> # Exemple :
+> C:\Users\anton\.venvs\cv\Scripts\python.exe -m streamlit run app.py
 >
 > # Linux / macOS
 > <chemin_vers_votre_venv>/bin/python -m streamlit run app.py
