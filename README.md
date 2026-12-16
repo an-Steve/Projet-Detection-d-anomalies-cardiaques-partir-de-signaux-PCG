@@ -74,6 +74,88 @@ python -m pytest                                # tests
 Plis possibles : `strat_0` à `strat_4` (aléatoires) ou `lodo_a` à `lodo_f` (une base entière en test).
 Chaque exécution ajoute une ligne à `results/resultats.csv`.
 
+## Arborescence du projet
+
+```text
+Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG/
+├── .gitignore
+├── .streamlit/
+│   └── config.toml                      # Thème et configuration de l'interface Streamlit
+├── README.md                            # Documentation principale du projet
+├── app.py                               # Interface web Streamlit de démonstration
+├── requirements.txt                     # Dépendances Python
+│
+├── pcg/                                 # Package principal (prétraitement, modèles, évaluation, compression)
+│   ├── __init__.py
+│   ├── donnees.py                       # Chargement PhysioNet 2016, vérification MD5 et création des plis
+│   ├── mfcc.py                          # Filtrage 20-400 Hz, fenêtrage 2,5 s et extraction 13 MFCC
+│   ├── modele.py                        # TC-ResNet4..12, Rubin, Noman, Deng, MLP, CNN1D, GRU, Transformeur
+│   ├── train.py                         # Boucle d'entraînement (pondération, arrêt anticipé, distillation)
+│   ├── predire.py                       # Inférence sur un fichier .wav
+│   ├── figures.py                       # Génération des figures dans results/figures/
+│   ├── cout.py                          # Mesure taille, MACs/FLOPs, activations et latence
+│   ├── analyse.py                       # Coût par couche et tests statistiques appariés
+│   ├── metriques.py                     # Matrices de confusion, AUPRC et IC bootstrap LODO
+│   ├── equilibrage.py                   # Poids d'équilibrage par base et par classe
+│   ├── quantification.py                # Quantification post-entraînement int8 (Conv+BN fusionnées)
+│   ├── profondeur.py                    # Étude de profondeur et comparaison multi-familles
+│   ├── classiques.py                    # Régression logistique, SVM et forêt aléatoire
+│   ├── distillation.py                  # Distillation TC-ResNet8 -> TC-ResNet4 / TC-ResNet6
+│   ├── optimisation.py                  # Quantification mixte 2-8 bits et décision anticipée
+│   ├── compression.py                   # Élagage L1/structuré (torch.nn.utils.prune) et combinaisons
+│   ├── deploiement.py                   # Génération du code C99 autonome dans embarque/
+│   ├── litterature.py                   # Comparaison avec les scores publiés de la littérature
+│   └── variantes.py                     # Variantes d'entraînement (augmentation, adversaire)
+│
+├── embarque/                            # Code C99 autonome sans malloc pour microcontrôleurs
+│   ├── README.md
+│   ├── tcresnet8_int8.h                 # Poids int8, échelles et constantes du modèle
+│   ├── tcresnet8_infer.c                # Moteur d'inférence C99
+│   └── main_test.c                      # Programme de test autonome
+│
+├── models/                              # Poids des modèles entraînés
+│   ├── meilleur_modele.pt               # Modèle TC-ResNet8 final livré (fp32)
+│   ├── tcresnet8_int8.pt                # Modèle TC-ResNet8 quantifié en int8
+│   └── comparaison/                     # Poids des entraînements LODO et stratifiés (117 fichiers .pt)
+│
+├── exemples/                            # 11 fichiers .wav prêts à tester dans app.py / predire.py
+│   ├── exemple_synthetique.wav
+│   ├── physionet_a0001_anormal.wav ... physionet_c0001_anormal.wav  (5 cas anormaux)
+│   └── physionet_a0007_normal.wav  ... physionet_d0001_normal.wav   (5 cas normaux)
+│
+├── scripts/                             # Scripts shell d'expérimentation et de régénération
+│   ├── lancer_ameliorations.sh
+│   ├── lancer_comparaison.sh
+│   ├── lancer_compression.sh
+│   ├── lancer_cout.sh
+│   ├── lancer_distillation.sh
+│   └── lancer_profondeur_familles.sh
+│
+├── results/                             # Tableaux CSV, prédictions et figures générées
+│   ├── resultats.csv                    # Résultats principaux des entraînements
+│   ├── cout_modeles.csv, quantification*.csv, compression_profil.csv, ...
+│   ├── distillation/                    # Résultats détaillés de la distillation
+│   ├── profondeur/                      # Résultats par profondeur et par famille (.csv)
+│   ├── predictions/                     # Probabilités par enregistrement (117 fichiers .csv)
+│   └── figures/                         # 22 figures PNG utilisées dans le README et le rapport
+│
+├── article/                             # Article scientifique IEEE (LaTeX + PDF compilé)
+│   ├── main.tex
+│   ├── references.bib
+│   ├── ieee.bst
+│   ├── IEEE_Article_PCG_Rania_Steve_Adrien.pdf
+│   ├── figures/                         # 8 figures de l'article
+│   └── apercu/                          # Aperçus PNG des 12 pages (page_01.png .. page_12.png)
+│
+├── docs/                                # Documents du projet
+│   ├── Optimisationdesmodèles-Projet.pdf
+│   ├── rapport.docx
+│   └── synthese_finale.md
+│
+└── tests/                               # Tests unitaires et de non-régression
+    └── test_projet.py
+```
+
 ## Les fichiers
 
 | Élément | Rôle |
