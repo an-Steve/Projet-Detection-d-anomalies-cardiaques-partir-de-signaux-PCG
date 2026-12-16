@@ -402,6 +402,11 @@ gcc -O2 -Wall -Wextra embarque/tcresnet8_infer.c embarque/main_test.c -lm -o tes
   </tr>
 </table>
 
+<p align="center">
+  <img src="results/figures/20_interface_compression.png" alt="Interface — Onglet Compression et Embarqué (C99)" width="760"/><br/>
+  <sub><b>Onglet Compression &amp; Embarqué (C99)</b> — synthèse interactive et profilage</sub>
+</p>
+
 ## Conclusion
 
 ### Introduction et problématique
