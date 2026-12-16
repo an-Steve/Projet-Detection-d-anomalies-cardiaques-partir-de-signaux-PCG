@@ -358,7 +358,7 @@ cd Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG
 ```bash
 streamlit run app.py
 ```
-*(Si `streamlit` n'est pas reconnu, utiliser `python -m streamlit run app.py`.)*
+*(Si `streamlit` n'est pas reconnu ou si `torch` est dans un environnement virtuel, lancer avec le Python de l'environnement, par exemple sur Windows : `C:\Users\anton\.venvs\cv\Scripts\python.exe -m streamlit run app.py`, ou activer l'environnement virtuel avant `streamlit run app.py`.)*
 
 3. **Ouvrir l'interface dans votre navigateur** :
 - Page principale : `http://localhost:8501`
