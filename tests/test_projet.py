@@ -171,3 +171,33 @@ def test_decision_anticipee():
 def test_classiques():
     from pcg.classiques import resume
     assert resume(np.random.randn(5, 13, 75)).shape == (5, 78)
+
+
+def test_elagage_et_combinaison():
+    from pcg.compression import (
+        elaguer_l1_global,
+        elaguer_structure_blocs,
+        fusionner_bn,
+        macs_actifs,
+        quantifier_int8_poids,
+        taille_paquet_octets,
+        taux_parcimonie,
+    )
+    m = fusionner_bn(TCResNet8())
+    m_l1 = elaguer_l1_global(m, 0.5)
+    assert abs(taux_parcimonie(m_l1) - 0.5) < 0.02
+    m_q, paquet = quantifier_int8_poids(m_l1)
+    assert taux_parcimonie(m_q) >= taux_parcimonie(m_l1)
+    _, brut, comp = taille_paquet_octets(paquet)
+    assert comp < brut
+    m_st = elaguer_structure_blocs(m, 0.3)
+    assert macs_actifs(m_st) < 429630
+
+
+def test_export_embarque():
+    from pcg.deploiement import EMBARQUE, exporter_c99
+    info = exporter_c99()
+    assert info["octets_poids"] == 24645
+    assert (EMBARQUE / "tcresnet8_int8.h").exists()
+    assert (EMBARQUE / "tcresnet8_infer.c").exists()
+    assert (EMBARQUE / "main_test.c").exists()
