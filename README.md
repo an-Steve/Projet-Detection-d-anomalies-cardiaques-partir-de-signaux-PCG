@@ -347,11 +347,28 @@ L'architecture 1D de TC-ResNet8 sur les 13 MFCC réduit le pic mémoire d'activa
 
 Une interface web locale ([`app.py`](app.py)) permet de tester le modèle livré (`models/meilleur_modele.pt`) en comparant en direct **TC-ResNet8 `fp32`** et **`int8`**, avec visualisation du signal filtré, des probabilités fenêtre par fenêtre et de la carte MFCC.
 
-**Lancement :**
+**Commandes de démonstration :**
 ```bash
+# 1. Interface web Streamlit (ouvrir ensuite http://localhost:8501)
 streamlit run app.py
+# Ou en précisant l'environnement Python :
+python -m streamlit run app.py
+# Accès direct à un des 2 enregistrements dans le navigateur :
+#   http://localhost:8501/?exemple=physionet_a0001_anormal.wav
+#   http://localhost:8501/?exemple=physionet_a0007_normal.wav
+
+# 2. Prédiction en ligne de commande (nécessite data/ pour pcg.donnees, sinon passer par app.py)
+python -m pcg.predire exemples/physionet_a0001_anormal.wav
+python -m pcg.predire exemples/physionet_a0007_normal.wav
+
+# 3. Profilage élagage + quantification sans data/
+python -m pcg.compression --profil
+
+# 4. Export et test du démonstrateur C99 embarqué (int8, sans malloc)
+python -m pcg.deploiement
+gcc -O2 -Wall -Wextra embarque/tcresnet8_infer.c embarque/main_test.c -lm -o test_embarque
+./test_embarque
 ```
-Ouvrir ensuite **`http://localhost:8501`** dans le navigateur.
 
 **Fichiers de test prêts à l'emploi dans [`exemples/`](exemples/)** (sélectionnables directement depuis la barre latérale, en plus du téléversement libre de `.wav`) :
 - [`exemples/physionet_a0001_anormal.wav`](exemples/physionet_a0001_anormal.wav) — enregistrement réel PhysioNet 2016 (`label = 1`, classé **ANORMAL** : `fp32 = 0,5185`, `int8 = 0,5137`)
