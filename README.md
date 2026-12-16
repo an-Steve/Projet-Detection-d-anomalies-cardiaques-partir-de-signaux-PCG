@@ -59,6 +59,9 @@ python -m pcg.train --modele deng --pli lodo_b  # autre réseau (voir pcg/modele
 python -m pcg.train --pli tout                  # modèle final -> models/meilleur_modele.pt
 python -m pcg.figures                           # schémas -> results/figures/
 bash scripts/lancer_cout.sh                     # régénère coûts, tests, figures et optimisations sans réentraîner
+python -m pcg.compression --profil              # profilage élagage (torch.nn.utils.prune) + int8/mixte sans data/
+bash scripts/lancer_compression.sh              # évaluation LODO complète élagage + combinaisons + export C99
+python -m pcg.deploiement                       # génère le code C99 autonome dans embarque/
 python -m pcg.predire fichier.wav               # normal ou anormal pour un enregistrement
 python -m pytest                                # tests
 ```
@@ -345,4 +348,36 @@ Article scientifique IEEE (`article/main.tex`), rapport (`docs/rapport.docx`), c
 Voici l'article du projet : [`article/IEEE_Article_PCG_Rania_Steve_Adrien.pdf`](article/IEEE_Article_PCG_Rania_Steve_Adrien.pdf) (dernière mise à jour : 16 décembre 2026).
 
 - **Sources LaTeX** : [`article/main.tex`](article/main.tex) et [`article/references.bib`](article/references.bib) (12 pages compilées, 20 références bibliographiques incluant compression, élagage `torch.nn.utils.prune` et déploiement embarqué TinyML/CMSIS-NN).
+
+<details open>
+<summary><b>Aperçu direct des 12 pages de l'article</b></summary>
+
+<table>
+  <tr>
+    <td align="center"><img src="article/apercu/page_01.png" alt="Page 1" width="420"/><br/><sub>Page 1</sub></td>
+    <td align="center"><img src="article/apercu/page_02.png" alt="Page 2" width="420"/><br/><sub>Page 2</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="article/apercu/page_03.png" alt="Page 3" width="420"/><br/><sub>Page 3</sub></td>
+    <td align="center"><img src="article/apercu/page_04.png" alt="Page 4" width="420"/><br/><sub>Page 4</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="article/apercu/page_05.png" alt="Page 5" width="420"/><br/><sub>Page 5</sub></td>
+    <td align="center"><img src="article/apercu/page_06.png" alt="Page 6" width="420"/><br/><sub>Page 6</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="article/apercu/page_07.png" alt="Page 7" width="420"/><br/><sub>Page 7</sub></td>
+    <td align="center"><img src="article/apercu/page_08.png" alt="Page 8" width="420"/><br/><sub>Page 8</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="article/apercu/page_09.png" alt="Page 9" width="420"/><br/><sub>Page 9</sub></td>
+    <td align="center"><img src="article/apercu/page_10.png" alt="Page 10" width="420"/><br/><sub>Page 10</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="article/apercu/page_11.png" alt="Page 11" width="420"/><br/><sub>Page 11</sub></td>
+    <td align="center"><img src="article/apercu/page_12.png" alt="Page 12" width="420"/><br/><sub>Page 12</sub></td>
+  </tr>
+</table>
+
+</details>
 
