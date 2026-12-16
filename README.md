@@ -342,5 +342,6 @@ L'architecture 1D de TC-ResNet8 sur les 13 MFCC réduit le pic mémoire d'activa
 Article scientifique IEEE (`article/main.tex`), rapport (`docs/rapport.docx`), code source documenté et reproductible, présentation orale avec démonstration.
 
 ## Articles
-[IEEE_Conference_Template__1_-1.pdf](https://github.com/user-attachments/files/36112886/IEEE_Conference_Template__1_-1.pdf)
+- **Sources LaTeX à jour (aujourd'hui)** : [`article/main.tex`](article/main.tex) et [`article/references.bib`](article/references.bib) (inclut la section élagage/combinaisons, déploiement embarqué C99 et les références bibliographiques compression & TinyML).
+- **PDF précédent** (à recompiler depuis `article/main.tex` avec `pdflatex` / Overleaf) : [`article/IEEE_Conference_Template__1_-1.pdf`](article/IEEE_Conference_Template__1_-1.pdf) ([copie GitHub précédente](https://github.com/user-attachments/files/36112886/IEEE_Conference_Template__1_-1.pdf)).
 

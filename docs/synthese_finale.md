@@ -22,6 +22,18 @@
 | Décision anticipée (complète) | $k_{\min}$ et marge sur val. | 25,7 Ko | 5,6 fen./enreg. (-73 %) | 0,625 | -0,009 |
 | Décision anticipée (causale) | Flux déployable sans réentr. | 25,7 Ko | 3,4 fen./enreg. (-84 %) | 0,599 | -0,036 |
 
+### Élagage (`torch.nn.utils.prune`), combinaisons et meilleur résultat
+
+![Synthèse comparative des techniques de compression](../results/figures/17_compression_synthese.png)
+
+- **Techniques combinées** (`pcg/compression.py`) :
+  - **Élagage non structuré L1 (`global_unstructured`) + `int8`** : à 50 % et 70 % de parcimonie, la taille compressée `zlib` passe de **24,8 Ko** à **17,9 Ko (-28 %)** et **12,8 Ko (-48,5 %)** avec une perturbation modérée des logits sur entrée synthétique.
+  - **Élagage structuré de filtres (`ln_structured` sur `bloc.conv[0]`) + `int8`** : réduit les MACs actifs de **429 630 à 319 020 (-25,7 %)** à 30 % d'élagage (et 233 880 à 50 %), mais nécessite un réentraînement pour limiter la dérive des logits.
+- **Quel est le meilleur résultat ?**
+  - **Meilleur résultat sans perte ni réentraînement (référence embarquée)** : **PTQ uniforme `int8`** (MAcc LODO **0,636**, $+0{,}002$ vs `fp32`, 25,7 Ko poids+échelles, 1,7 Ko d'activations), exporté en C99 autonome sans `malloc` dans [`embarque/`](../embarque/README.md).
+  - **Meilleur compromis global précision / taille / calcul** : **TC-ResNet6** (MAcc **0,641**, 10,5 Ko en `int8`, 0,29 M MACs).
+  - **Taille minimale** : **TC-ResNet4 distillé** (3,9 Ko en `int8`, MAcc **0,635**, $p=0{,}094$) ou **PTQ mixte 3 bits** (10,7 Ko, MAcc **0,632**).
+
 ---
 
 ## 2. Performances : généralisation inter-bases et analyse des erreurs
