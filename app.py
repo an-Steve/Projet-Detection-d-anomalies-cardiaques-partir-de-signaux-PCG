@@ -7,6 +7,7 @@ import io
 import time
 from pathlib import Path
 
+import altair as alt
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -20,6 +21,8 @@ from pcg.compression import charger_modele_seul, fusionner_bn, quantifier_int8_p
 RACINE = Path(__file__).resolve().parent
 MODELE_PT = RACINE / "models" / "meilleur_modele.pt"
 EXEMPLE_WAV = RACINE / "exemples" / "exemple_synthetique.wav"
+FIG_COMP = RACINE / "results" / "figures" / "17_compression_synthese.png"
+CSV_PROFIL = RACINE / "results" / "compression_profil.csv"
 
 FS = 1000
 BANDE = (20, 400)
@@ -96,12 +99,17 @@ def creer_exemple_synthetique(chemin):
 def charger_modeles():
     modele_fp32, mu, sd, _ = charger_modele_seul(MODELE_PT)
     modele_int8, _ = quantifier_int8_poids(fusionner_bn(modele_fp32))
-    return modele_fp32.eval(), modele_int8.eval(), np.asarray(mu, dtype=np.float32), np.asarray(sd, dtype=np.float32)
+    return (
+        modele_fp32.eval(),
+        modele_int8.eval(),
+        np.asarray(mu, dtype=np.float32),
+        np.asarray(sd, dtype=np.float32),
+    )
 
 
 st.set_page_config(page_title="Dépistage PCG — TC-ResNet8", layout="wide")
 st.title("Classification de sons cardiaques (PCG) — TC-ResNet8")
-st.caption("Démonstration interactive : prétraitement léger, MFCC (13×75) et comparaison fp32 vs int8 embarqué.")
+st.caption("Démonstration interactive : prétraitement léger, MFCC (13×75), comparaison fp32 vs int8 et synthèse compression/embarqué.")
 
 if not EXEMPLE_WAV.exists():
     creer_exemple_synthetique(EXEMPLE_WAV)
@@ -122,60 +130,124 @@ with st.sidebar:
     else:
         nom_sel = st.selectbox("Choisir un fichier dans exemples/", noms_ex, index=idx_defaut)
         chemin_sel = RACINE / "exemples" / nom_sel
-    seuil = st.slider("Seuil de décision (anormal si >= seuil)", 0.10, 0.90, 0.50, 0.05)
-
-if source == "Fichier téléversé" and fichier_up is None:
-    st.warning("Téléversez un fichier `.wav` dans la barre latérale ou sélectionnez un exemple.")
-    st.stop()
-
-contenu = fichier_up.read() if fichier_up is not None else chemin_sel.read_bytes()
-st.audio(contenu, format="audio/wav")
-
-fs, x_brut = wavfile.read(io.BytesIO(contenu))
-x_filt = pretraiter(x_brut, fs)
-fens = decouper(x_filt)
-feats = normaliser_enreg(np.stack([extraire_mfcc(f) for f in fens]))
-
-m_fp32, m_int8, mu, sd = charger_modeles()
-X_t = torch.from_numpy((feats - mu) / sd).float()
-
-with torch.no_grad():
-    t0 = time.perf_counter()
-    p_fp32 = torch.sigmoid(m_fp32(X_t)).numpy()
-    dt_fp32 = (time.perf_counter() - t0) * 1000
-
-    t0 = time.perf_counter()
-    p_int8 = torch.sigmoid(m_int8(X_t)).numpy()
-    dt_int8 = (time.perf_counter() - t0) * 1000
-
-score_fp32, score_int8 = float(p_fp32.mean()), float(p_int8.mean())
-decision = "ANORMAL" if score_int8 >= seuil else "NORMAL"
-
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Décision (int8)", decision)
-c2.metric("Probabilité int8", f"{score_int8:.3f}", f"{score_int8 - score_fp32:+.4f} vs fp32")
-c3.metric("Probabilité fp32", f"{score_fp32:.3f}", f"{dt_fp32:.1f} ms")
-c4.metric("Fenêtres (2,5 s)", f"{len(fens)}", f"int8 : {dt_int8:.1f} ms")
-
-col_g, col_d = st.columns(2)
-with col_g:
-    st.subheader("Signal PCG filtré (20–400 Hz, 1 000 Hz)")
-    pas_aff = max(1, len(x_filt) // 2000)
-    st.line_chart(pd.DataFrame({"Amplitude": x_filt[::pas_aff]}), height=230)
-
-with col_d:
-    st.subheader("Évolution des probabilités par fenêtre")
-    df_p = pd.DataFrame(
-        {
-            "fp32": p_fp32,
-            "int8": p_int8,
-            "Moyenne cumulée (int8)": np.cumsum(p_int8) / np.arange(1, len(p_int8) + 1),
-        }
+    seuil = st.slider("Seuil de décision (anormal si ≥ seuil)", 0.10, 0.90, 0.50, 0.05)
+    st.markdown("---")
+    st.markdown(
+        "**Modèle livré :** `TC-ResNet8`\n"
+        "- Paramètres : `25 056`\n"
+        "- Calcul : `0,43 M MACs / fenêtre`\n"
+        "- Poids `int8` : `25,7 Ko` (vs `97,9 Ko` fp32)\n"
+        "- Pic RAM activations : `1,7 Ko`"
     )
-    st.line_chart(df_p, height=230)
 
-st.subheader("Carte MFCC normalisée de la 1re fenêtre (13 coefficients × 75 instants)")
-st.dataframe(pd.DataFrame(feats[0]).round(2), height=220)
+onglet_audio, onglet_comp = st.tabs(["Démonstration Audio (.wav)", "Compression & Embarqué (C99)"])
+
+with onglet_audio:
+    if source == "Fichier téléversé" and fichier_up is None:
+        st.warning("Téléversez un fichier `.wav` dans la barre latérale ou sélectionnez un exemple.")
+    else:
+        contenu = fichier_up.read() if fichier_up is not None else chemin_sel.read_bytes()
+        st.audio(contenu, format="audio/wav")
+
+        fs, x_brut = wavfile.read(io.BytesIO(contenu))
+        x_filt = pretraiter(x_brut, fs)
+        fens = decouper(x_filt)
+        feats = normaliser_enreg(np.stack([extraire_mfcc(f) for f in fens]))
+
+        m_fp32, m_int8, mu, sd = charger_modeles()
+        X_t = torch.from_numpy((feats - mu) / sd).float()
+
+        with torch.no_grad():
+            t0 = time.perf_counter()
+            p_fp32 = torch.sigmoid(m_fp32(X_t)).numpy()
+            dt_fp32 = (time.perf_counter() - t0) * 1000
+
+            t0 = time.perf_counter()
+            p_int8 = torch.sigmoid(m_int8(X_t)).numpy()
+            dt_int8 = (time.perf_counter() - t0) * 1000
+
+        score_fp32, score_int8 = float(p_fp32.mean()), float(p_int8.mean())
+        decision = "ANORMAL" if score_int8 >= seuil else "NORMAL"
+        marge = score_int8 - seuil
+
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Décision (int8)", decision, f"{marge:+.3f} vs seuil {seuil:.2f}")
+        c2.metric("Probabilité int8", f"{score_int8:.3f}", f"{score_int8 - score_fp32:+.4f} vs fp32")
+        c3.metric("Probabilité fp32", f"{score_fp32:.3f}", f"{dt_fp32:.1f} ms")
+        c4.metric("Fenêtres (2,5 s)", f"{len(fens)}", f"int8 : {dt_int8:.1f} ms")
+
+        st.progress(min(max(score_int8, 0.0), 1.0), text=f"Score d'anomalie int8 : {score_int8:.1%} (seuil à {seuil:.0%})")
+        st.caption(
+            "La quantification int8 (BatchNorm fusionnées, poids 8 bits) réduit la taille des poids d'un facteur ~4 "
+            "tout en conservant une probabilité quasi identique à la version float32."
+        )
+
+        col_g, col_d = st.columns(2)
+        with col_g:
+            st.subheader("Signal PCG filtré (20–400 Hz, 1 000 Hz)")
+            pas_aff = max(1, len(x_filt) // 2000)
+            st.line_chart(pd.DataFrame({"Amplitude": x_filt[::pas_aff]}), height=220)
+            st.caption(
+                "Le filtre passe-bande 20–400 Hz isole les bruits cardiaques fondamentaux (S1/S2) et les souffles, "
+                "tout en éliminant le bruit basse fréquence (< 20 Hz) et haute fréquence (> 400 Hz)."
+            )
+
+        with col_d:
+            st.subheader("Évolution des probabilités par fenêtre")
+            df_p = pd.DataFrame(
+                {
+                    "fp32": p_fp32,
+                    "int8": p_int8,
+                    "Moyenne cumulée (int8)": np.cumsum(p_int8) / np.arange(1, len(p_int8) + 1),
+                }
+            )
+            st.line_chart(df_p, height=220)
+            st.caption(
+                "Chaque point correspond à une fenêtre de 2,5 s (recouvrement 50 %). La moyenne cumulée montre "
+                "comment la décision converge au fil du signal (principe de la décision anticipée)."
+            )
+
+        st.subheader("Carte MFCC normalisée de la 1re fenêtre (13 coefficients × 75 instants)")
+        mfcc0 = feats[0]
+        df_hm = pd.DataFrame(
+            [(c, t, float(mfcc0[c, t])) for c in range(mfcc0.shape[0]) for t in range(mfcc0.shape[1])],
+            columns=["Coefficient MFCC", "Trame temporelle", "Valeur"],
+        )
+        chart_mfcc = (
+            alt.Chart(df_hm)
+            .mark_rect()
+            .encode(
+                x=alt.X("Trame temporelle:O", axis=alt.Axis(values=[0, 15, 30, 45, 60, 74])),
+                y=alt.Y("Coefficient MFCC:O", sort="ascending"),
+                color=alt.Color("Valeur:Q", scale=alt.Scale(scheme="redblue", domainMid=0)),
+                tooltip=["Coefficient MFCC", "Trame temporelle", alt.Tooltip("Valeur:Q", format=".2f")],
+            )
+            .properties(height=230)
+        )
+        st.altair_chart(chart_mfcc, use_container_width=True)
+        st.caption(
+            "Les 13 coefficients cepstraux (MFCC) résument le spectre acoustique de la fenêtre de 2,5 s "
+            "et servent de canaux d'entrée aux convolutions temporelles 1D de TC-ResNet8."
+        )
+        with st.expander("Voir les valeurs numériques MFCC"):
+            st.dataframe(pd.DataFrame(mfcc0).round(2), height=200)
+
+with onglet_comp:
+    st.subheader("Comparatif des techniques de compression et adéquation embarquée")
+    if FIG_COMP.exists():
+        st.image(str(FIG_COMP), caption="A. Compromis taille/précision en LODO — B. Combinaisons élagage (torch.nn.utils.prune) + quantification")
+    st.markdown(
+        """
+- **Meilleur résultat sans perte (`PTQ uniforme int8`)** : **0,636** de MAcc LODO (`+0,002` vs `fp32`), poids+échelles **25,7 Ko**, pic d'activations **1,7 Ko**.
+- **Meilleur compromis global (`TC-ResNet6`)** : **0,641** de MAcc LODO, **10,5 Ko** en `int8` (`-57 %` de paramètres) et **0,29 M MACs** (`-33 %` de calcul).
+- **Taille minimale (`TC-ResNet4 distillé` / `Mixte 3 bits`)** : **3,9 Ko** (`0,635` de MAcc, `p = 0,094`) ou **10,7 Ko** sans réentraînement (`0,632`).
+- **Élagage + `int8` (`pcg/compression.py`)** : `L1 70 % + int8` réduit la taille compressée `zlib` à **12,8 Ko** (`-48,5 %` vs `int8`).
+- **Déploiement C99 autonome (`embarque/`)** : `24 645` octets de poids `int8` + `1 648` octets d'échelles/biais en Flash, 4 tampons statiques sans `malloc`.
+        """
+    )
+    if CSV_PROFIL.exists():
+        df_prof = pd.read_csv(CSV_PROFIL).groupby("config", sort=False)[["parcimonie", "macs", "ko_brut", "ko_zlib", "mse_logits_synth"]].mean().round(4)
+        st.dataframe(df_prof, use_container_width=True)
 
 st.divider()
 st.caption("Projet Master 2 Ingénierie en Intelligence Artificielle (Université Paris 8) — ANTON NELCON Steve · MOULAI HACENE Rania · LIMACHE Adrien")
