@@ -1,6 +1,10 @@
 # Classification de sons cardiaques (PCG) avec un petit réseau
 > Formation : Master 2 Ingénierie en Intelligence Artificielle - Université Paris 8  | Module : Optimisation des modèles
->
+
+<p align="center">
+  <img src="results/figures/23_interface_accueil.png" alt="Page d'ouverture de l'interface PCG — TC-ResNet8" width="840"/><br/>
+  <sub><b>Page d'ouverture de l'interface de démonstration</b> — tracé cardiaque animé, accès rapide au démonstrateur et crédits du projet</sub>
+</p>
 
 ## Membres du groupe
 
@@ -405,6 +409,15 @@ gcc -O2 -Wall -Wextra embarque/tcresnet8_infer.c embarque/main_test.c -lm -o tes
   - [`exemples/physionet_d0001_normal.wav`](exemples/physionet_d0001_normal.wav) — base `d` (**NORMAL** : `fp32 = 0,279`, `int8 = 0,274`)
 - **Signal de test technique** :
   - [`exemples/exemple_synthetique.wav`](exemples/exemple_synthetique.wav) — signal synthétique généré à ~72 bpm (`10 s`, `2 000 Hz`)
+
+> **Note d'écoute :** les bruits cardiaques (S1/S2) se situent principalement dans les basses fréquences (`20–150 Hz`). Il est recommandé d'**écouter les enregistrements avec un casque ou des écouteurs** pour bien percevoir les battements et les éventuels souffles.
+
+<table>
+  <tr>
+    <td align="center"><img src="results/figures/21_interface_audio_verdict_anormal.png" alt="Lecteur audio, description et verdict ANORMAL" width="440"/><br/><sub><b>Cas ANORMAL (<code>physionet_a0001_anormal.wav</code>)</b> — description audio, note d'écoute casque et bandeau verdict rouge</sub></td>
+    <td align="center"><img src="results/figures/22_interface_audio_verdict_normal.png" alt="Lecteur audio, description et verdict NORMAL" width="440"/><br/><sub><b>Cas NORMAL (<code>physionet_a0007_normal.wav</code>)</b> — description audio, note d'écoute casque et bandeau verdict vert</sub></td>
+  </tr>
+</table>
 
 <table>
   <tr>
