@@ -457,3 +457,7 @@ Voici l'article du projet : [`article/IEEE_Article_PCG_Rania_Steve_Adrien.pdf`](
 
 </details>
 
+---
+
+*Réalisé par **ANTON NELCON Steve**, **MOULAI HACENE Rania** et **LIMACHE Adrien** dans le cadre du module **Optimisation des modèles** — Master 2 Ingénierie en Intelligence Artificielle, Université Paris 8 (Décembre 2026).*
+
