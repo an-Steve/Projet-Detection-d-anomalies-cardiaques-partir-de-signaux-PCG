@@ -358,9 +358,13 @@ cd Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG
 ```bash
 streamlit run app.py
 ```
-> **En cas d'erreur au lancement** (`ModuleNotFoundError: No module named 'torch'` ou `streamlit n'est pas reconnu`), cela signifie que le terminal utilise le Python système au lieu de l'environnement virtuel où les dépendances (`torch`, `streamlit`, etc.) sont installées. Lancez alors l'interface avec le Python de votre environnement virtuel (ou activez-le d'abord), par exemple sous Windows PowerShell :
-> ```powershell
-> C:\Users\anton\.venvs\cv\Scripts\python.exe -m streamlit run app.py
+> **En cas d'erreur au lancement** (`ModuleNotFoundError: No module named 'torch'` ou `streamlit n'est pas reconnu`), cela signifie que le terminal utilise le Python système au lieu de l'environnement virtuel où les dépendances (`torch`, `streamlit`, etc.) sont installées. Activez votre environnement virtuel avant de lancer `streamlit run app.py`, ou appelez directement son interpréteur Python :
+> ```bash
+> # Windows (PowerShell)
+> <chemin_vers_votre_venv>\Scripts\python.exe -m streamlit run app.py
+>
+> # Linux / macOS
+> <chemin_vers_votre_venv>/bin/python -m streamlit run app.py
 > ```
 
 3. **Ouvrir l'interface dans votre navigateur** :
