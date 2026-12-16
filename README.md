@@ -62,6 +62,7 @@ bash scripts/lancer_cout.sh                     # régénère coûts, tests, fig
 python -m pcg.compression --profil              # profilage élagage (torch.nn.utils.prune) + int8/mixte sans data/
 bash scripts/lancer_compression.sh              # évaluation LODO complète élagage + combinaisons + export C99
 python -m pcg.deploiement                       # génère le code C99 autonome dans embarque/
+streamlit run app.py                            # interface web de démonstration (.wav -> fp32 / int8)
 python -m pcg.predire fichier.wav               # normal ou anormal pour un enregistrement
 python -m pytest                                # tests
 ```
@@ -91,6 +92,7 @@ Chaque exécution ajoute une ligne à `results/resultats.csv`.
 | `pcg/compression.py` | élagage (`torch.nn.utils.prune` L1 global et structuré) et combinaisons (élagage + int8/mixte + décision anticipée) |
 | `pcg/deploiement.py` | export C99 autonome sans `malloc` (`embarque/tcresnet8_int8.h`, `tcresnet8_infer.c`, `main_test.c`) |
 | `embarque/` | code C99 prêt pour compilation PC / ARM Cortex-M / ESP32 |
+| `app.py` | interface Streamlit de démonstration (chargement `.wav`, signal filtré, probabilités `fp32` / `int8`) |
 | `pcg/litterature.py` | scores publiés selon le protocole, comparés aux nôtres (figure 9) |
 | `pcg/variantes.py` | deux variantes d'entraînement testées (augmentation, adversaire) |
 | `tests/` | tests |
