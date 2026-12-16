@@ -343,6 +343,28 @@ L'architecture 1D de TC-ResNet8 sur les 13 MFCC réduit le pic mémoire d'activa
 - Le prétraitement (filtre sur le signal entier, normalisation par enregistrement) devra être adapté pour tourner au fil de l'eau sur la carte.
 - Reste à faire : confirmer l'élagage + combinaisons sur le jeu complet (`bash scripts/lancer_compression.sh` avec `data/`), distillation confirmée sur plus de données, version en flux (filtre et normalisation causaux), profilage matériel sur carte (`embarque/`).
 
+## Interface de démonstration
+
+Une interface web locale ([`app.py`](app.py)) permet de tester le modèle livré (`models/meilleur_modele.pt`) en comparant en direct **TC-ResNet8 `fp32`** et **`int8`**, avec visualisation du signal filtré, des probabilités fenêtre par fenêtre et de la carte MFCC.
+
+**Lancement :**
+```bash
+streamlit run app.py
+```
+Ouvrir ensuite **`http://localhost:8501`** dans le navigateur.
+
+**Fichiers de test prêts à l'emploi dans [`exemples/`](exemples/)** (sélectionnables directement depuis la barre latérale, en plus du téléversement libre de `.wav`) :
+- [`exemples/physionet_a0001_anormal.wav`](exemples/physionet_a0001_anormal.wav) — enregistrement réel PhysioNet 2016 (`label = 1`, classé **ANORMAL** : `fp32 = 0,5185`, `int8 = 0,5137`)
+- [`exemples/physionet_a0007_normal.wav`](exemples/physionet_a0007_normal.wav) — enregistrement réel PhysioNet 2016 (`label = -1`, classé **NORMAL** : `fp32 = 0,2704`, `int8 = 0,2671`)
+- [`exemples/exemple_synthetique.wav`](exemples/exemple_synthetique.wav) — signal synthétique de test technique
+
+<table>
+  <tr>
+    <td align="center"><img src="results/figures/18_interface_anormal.png" alt="Interface — physionet_a0001_anormal.wav" width="440"/><br/><sub><b>physionet_a0001_anormal.wav</b> → ANORMAL (int8 : 0,514)</sub></td>
+    <td align="center"><img src="results/figures/19_interface_normal.png" alt="Interface — physionet_a0007_normal.wav" width="440"/><br/><sub><b>physionet_a0007_normal.wav</b> → NORMAL (int8 : 0,267)</sub></td>
+  </tr>
+</table>
+
 ## Conclusion
 
 ### Introduction et problématique

@@ -110,13 +110,17 @@ with st.sidebar:
     st.header("Paramètres")
     exemples_dispo = sorted((RACINE / "exemples").glob("*.wav"))
     noms_ex = [p.name for p in exemples_dispo]
+    param_ex = st.query_params.get("exemple")
+    idx_defaut = noms_ex.index(param_ex) if param_ex in noms_ex else (
+        noms_ex.index("physionet_a0001_anormal.wav") if "physionet_a0001_anormal.wav" in noms_ex else 0
+    )
     source = st.radio("Source audio (.wav)", ["Exemple du dossier exemples/", "Fichier téléversé"])
     fichier_up = None
     chemin_sel = None
     if source == "Fichier téléversé":
         fichier_up = st.file_uploader("Choisir un enregistrement PCG (.wav)", type=["wav"])
     else:
-        nom_sel = st.selectbox("Choisir un fichier dans exemples/", noms_ex)
+        nom_sel = st.selectbox("Choisir un fichier dans exemples/", noms_ex, index=idx_defaut)
         chemin_sel = RACINE / "exemples" / nom_sel
     seuil = st.slider("Seuil de décision (anormal si >= seuil)", 0.10, 0.90, 0.50, 0.05)
 
@@ -172,3 +176,6 @@ with col_d:
 
 st.subheader("Carte MFCC normalisée de la 1re fenêtre (13 coefficients × 75 instants)")
 st.dataframe(pd.DataFrame(feats[0]).round(2), height=220)
+
+st.divider()
+st.caption("Projet Master 2 Ingénierie en Intelligence Artificielle (Université Paris 8) — ANTON NELCON Steve · MOULAI HACENE Rania · LIMACHE Adrien")
