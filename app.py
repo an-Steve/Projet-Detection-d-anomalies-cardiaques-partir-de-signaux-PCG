@@ -108,16 +108,23 @@ if not EXEMPLE_WAV.exists():
 
 with st.sidebar:
     st.header("Paramètres")
-    source = st.radio("Source audio (.wav)", ["Fichier téléversé", "Exemple synthétique (test technique)"])
-    fichier_up = st.file_uploader("Choisir un enregistrement PCG (.wav)", type=["wav"]) if source == "Fichier téléversé" else None
+    exemples_dispo = sorted((RACINE / "exemples").glob("*.wav"))
+    noms_ex = [p.name for p in exemples_dispo]
+    source = st.radio("Source audio (.wav)", ["Exemple du dossier exemples/", "Fichier téléversé"])
+    fichier_up = None
+    chemin_sel = None
+    if source == "Fichier téléversé":
+        fichier_up = st.file_uploader("Choisir un enregistrement PCG (.wav)", type=["wav"])
+    else:
+        nom_sel = st.selectbox("Choisir un fichier dans exemples/", noms_ex)
+        chemin_sel = RACINE / "exemples" / nom_sel
     seuil = st.slider("Seuil de décision (anormal si >= seuil)", 0.10, 0.90, 0.50, 0.05)
-    st.info("Pour une démonstration clinique, chargez un fichier .wav réel issu de PhysioNet/CinC 2016.")
 
 if source == "Fichier téléversé" and fichier_up is None:
-    st.warning("Téléversez un fichier `.wav` dans la barre latérale ou sélectionnez *Exemple synthétique*.")
+    st.warning("Téléversez un fichier `.wav` dans la barre latérale ou sélectionnez un exemple.")
     st.stop()
 
-contenu = fichier_up.read() if fichier_up is not None else EXEMPLE_WAV.read_bytes()
+contenu = fichier_up.read() if fichier_up is not None else chemin_sel.read_bytes()
 st.audio(contenu, format="audio/wav")
 
 fs, x_brut = wavfile.read(io.BytesIO(contenu))
