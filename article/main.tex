@@ -9,7 +9,9 @@
 \usepackage{graphicx}
 \usepackage{textcomp}
 \usepackage{xcolor}
-\usepackage{url}
+\usepackage[hyphens]{url}
+\usepackage{etoolbox}
+\usepackage{adjustbox}
 \def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
     T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
 \begin{document}
@@ -32,6 +34,10 @@
 }
 
 \maketitle
+
+% Réduit uniquement les tableaux plus larges que la colonne ou la page
+\BeforeBeginEnvironment{tabular}{\begin{adjustbox}{max width=\linewidth}}
+\AfterEndEnvironment{tabular}{\end{adjustbox}}
 
 \begin{abstract}
 Le phonocardiogramme (PCG) est un moyen de dépistage des maladies cardiaques peu coûteux et non invasif, bien adapté aux petits dispositifs portables. La plupart des systèmes publiés visent la précision avec des modèles lourds, et beaucoup sont évalués avec des découpages qui peuvent laisser passer de l'information entre l'entraînement et le test. Nous étudions un petit réseau, TC-ResNet8, qui prend les coefficients cepstraux de Mel (MFCC) comme canaux d'entrée et applique des convolutions 1D sur le temps. Il compte 25\,056 paramètres et demande 0,43 million d'opérations multiplication-accumulation (MACs) par fenêtre de 2,5 s. Nous l'entraînons sur les enregistrements du challenge PhysioNet/CinC 2016 et l'évaluons en laissant une base entière de côté pour le test. Il atteint une exactitude moyenne (MAcc) de 0,642, contre 0,59 pour l'algorithme de référence du challenge, et utilise quatre à cinq fois moins d'opérations que deux architectures de la littérature réimplémentées et entraînées de la même façon. L'avantage est constant sur les six bases mais n'est pas significatif après correction des comparaisons multiples. La quantification int8 après entraînement ne cause aucune perte mesurable. Nous mesurons aussi l'effet de la profondeur, comparons avec d'autres familles de modèles, testons la distillation et deux optimisations sans réentraînement (poids sur 3 bits en moyenne, décision anticipée). Nous situons enfin notre protocole et notre coût par rapport à des travaux récents.
