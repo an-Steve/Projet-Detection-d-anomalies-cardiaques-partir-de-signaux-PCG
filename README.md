@@ -178,7 +178,7 @@ Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG/
 | `pcg/compression.py` | élagage (`torch.nn.utils.prune` L1 global et structuré) et combinaisons (élagage + int8/mixte + décision anticipée) |
 | `pcg/deploiement.py` | export C99 autonome sans `malloc` (`embarque/tcresnet8_int8.h`, `tcresnet8_infer.c`, `main_test.c`) |
 | `embarque/` | code C99 prêt pour compilation PC / ARM Cortex-M / ESP32 |
-| `app.py` | interface Streamlit de démonstration (chargement `.wav`, signal filtré, probabilités `fp32` / `int8`) |
+| `app.py` | interface Streamlit de démonstration à 3 onglets (Audio `.wav` `fp32`/`int8`, Compression & Embarqué C99, Évaluation LODO) |
 | `pcg/litterature.py` | scores publiés selon le protocole, comparés aux nôtres (figure 9) |
 | `pcg/variantes.py` | deux variantes d'entraînement testées (augmentation, adversaire) |
 | `tests/` | tests |
@@ -431,7 +431,11 @@ L'architecture 1D de TC-ResNet8 sur les 13 MFCC réduit le pic mémoire d'activa
 
 ## Interface de démonstration
 
-Une interface web locale ([`app.py`](app.py), configurée avec [`.streamlit/config.toml`](.streamlit/config.toml)) permet de tester le modèle livré (`models/meilleur_modele.pt`) en comparant en direct **TC-ResNet8 `fp32`** et **`int8`**. Elle inclut une page d'ouverture animée, un lecteur audio normalisé accompagné d'une description de ce que l'on entend, un bandeau de verdict coloré (`NORMAL` / `ANORMAL`), des cartes d'indicateurs avec infobulles (`?`), ainsi que la visualisation du signal filtré, du spectre en fréquence (`20–400 Hz`), de l'enveloppe des battements, des probabilités fenêtre par fenêtre et de la carte MFCC.
+Une interface web locale ([`app.py`](app.py), configurée avec [`.streamlit/config.toml`](.streamlit/config.toml)) permet de tester le modèle livré (`models/meilleur_modele.pt`) en comparant en direct **TC-ResNet8 `fp32`** et **`int8`**. Elle inclut un favicon SVG cardiaque personnalisé, une page d'ouverture animée (avec crédits du projet et nom du module) et **3 onglets** :
+
+- **Démonstration Audio (`.wav`)** : barre latérale avec choix de la source audio, seuil de décision, simulation de **décision anticipée** (*N* fenêtres) et activation/désactivation de la **normalisation MFCC par enregistrement** ; lecteur audio normalisé, bandeau de verdict coloré (`NORMAL` / `ANORMAL`), cartes d'indicateurs avec infobulles (`?`), jauge de score `int8`, et 5 graphiques commentés (signal filtré, probabilités par fenêtre, spectre `20–400 Hz`, enveloppe des battements et carte MFCC).
+- **Compression & Embarqué (C99)** : synthèse des techniques de compression, graphiques interactifs de taille mémoire (`ko_brut` vs `ko_zlib`) et de coût de calcul (`MACs`), et tableau détaillé issu de `results/compression_profil.csv`.
+- **Évaluation & Généralisation (LODO)** : graphique interactif et tableau des métriques par base PhysioNet (`a` à `f`) issus de `results/metriques_lodo.csv`, accompagnés des figures d'ablation et de comparaison entre familles d'architectures.
 
 **Comment lancer la démonstration étape par étape :**
 
