@@ -23,6 +23,9 @@ MODELE_PT = RACINE / "models" / "meilleur_modele.pt"
 EXEMPLE_WAV = RACINE / "exemples" / "exemple_synthetique.wav"
 FIG_COMP = RACINE / "results" / "figures" / "17_compression_synthese.png"
 CSV_PROFIL = RACINE / "results" / "compression_profil.csv"
+CSV_LODO = RACINE / "results" / "metriques_lodo.csv"
+FIG_ABLATION = RACINE / "results" / "figures" / "5_ablation.png"
+FIG_FAMILLES = RACINE / "results" / "figures" / "13_familles.png"
 
 DESCRIPTIONS_AUDIO = {
     "exemple_synthetique.wav": "Signal synthétique de test (10,0 s, ~72 bpm) : battements réguliers et très nets (« boum-ta » S1/S2) sur un léger souffle de fond uniforme.",
@@ -153,7 +156,7 @@ def afficher_pied_de_page(compact=False):
             animation: fadeUp 0.5s ease-out both;
         ">
             <div style="font-size: 0.95rem; font-weight: 600; color: var(--text-color); margin-bottom: 8px;">
-                Projet Master 2 Ingénierie en Intelligence Artificielle · Université Paris 8
+                Projet Master 2 Ingénierie en Intelligence Artificielle · Université Paris 8 · Module : Optimisation des modèles
             </div>
             <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
                 <span style="padding: 4px 12px; border-radius: 999px; border: 1px solid rgba(128, 128, 128, 0.3); font-size: 0.85rem; color: var(--text-color);">ANTON NELCON Steve</span>
@@ -170,11 +173,21 @@ def afficher_pied_de_page(compact=False):
     )
 
 
-st.set_page_config(page_title="Dépistage PCG — TC-ResNet8", layout="wide")
+FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+    <path d="M4 34 H14 L20 23 L26 45 L32 8 L38 56 L44 29 L50 36 H58"
+          stroke="#e63946" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="58" cy="36" r="4" fill="#e63946"/>
+</svg>"""
+
+st.set_page_config(page_title="Dépistage PCG — TC-ResNet8", page_icon=FAVICON_SVG, layout="wide")
 st.markdown(
     """
     <style>
     [data-testid='stToolbar'] {display: none;}
+    .main .block-container, [data-testid="stMainBlockContainer"] {
+        padding-top: 1.2rem !important;
+        padding-bottom: 1.5rem !important;
+    }
     @keyframes fadeUp {
         from { opacity: 0; transform: translateY(8px); }
         to { opacity: 1; transform: translateY(0); }
@@ -207,6 +220,29 @@ st.markdown(
         transform-origin: center;
         animation: pulseDot 1.4s ease-in-out infinite;
     }
+    .pcg-section-title {
+        font-size: 1.2rem;
+        font-weight: 600;
+        line-height: 1.25;
+        color: var(--text-color);
+        margin: 0.2rem 0 0.45rem 0;
+        padding: 0 0 3px 0;
+        display: inline-block;
+        border-bottom: 2px solid #e63946;
+    }
+    .pcg-info-box {
+        background: linear-gradient(90deg, rgba(230, 57, 70, 0.08) 0%, rgba(31, 119, 180, 0.05) 100%);
+        border-left: 4px solid #e63946;
+        border-radius: 8px;
+        padding: 10px 14px;
+        margin: 4px 0 12px 0;
+        font-size: 0.9rem;
+        line-height: 1.45;
+        color: var(--text-color);
+    }
+    .pcg-info-box strong {
+        color: #e63946;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -221,7 +257,7 @@ if not st.session_state["demarre"]:
         <style>
         [data-testid='stSidebar'] {display: none;}
         .main .block-container, [data-testid="stMainBlockContainer"] {
-            padding-top: 1.2rem !important;
+            padding-top: 0.3rem !important;
             padding-bottom: 1rem !important;
         }
         </style>
@@ -297,6 +333,25 @@ with st.sidebar:
         nom_sel = st.selectbox("Choisir un fichier dans exemples/", noms_ex, index=idx_defaut)
         chemin_sel = RACINE / "exemples" / nom_sel
     seuil = st.slider("Seuil de décision (anormal si ≥ seuil)", 0.10, 0.90, 0.50, 0.05)
+    analyser_tout = st.checkbox(
+        "Analyser tout l'audio",
+        value=True,
+        help="Décochez pour simuler la décision anticipée en ne traitant que les N premières fenêtres de 2,5 s.",
+    )
+    nb_fen_max = None
+    if not analyser_tout:
+        nb_fen_max = st.slider(
+            "Fenêtres analysées (décision anticipée)",
+            1,
+            30,
+            6,
+            help="Dans l'étude, l'arrêt après ~6 fenêtres réduit le calcul de 73 %.",
+        )
+    utiliser_norm = st.checkbox(
+        "Normalisation MFCC par enregistrement",
+        value=True,
+        help="Centre et réduit les MFCC sur l'enregistrement (+0,136 de MAcc en LODO). Décochez pour observer l'effet sans normalisation.",
+    )
     with st.container(border=True):
         st.markdown(
             "**Modèle livré :** `TC-ResNet8`\n"
@@ -306,7 +361,9 @@ with st.sidebar:
             "- Pic RAM activations : `1,7 Ko`"
         )
 
-onglet_audio, onglet_comp = st.tabs(["Démonstration Audio (.wav)", "Compression & Embarqué (C99)"])
+onglet_audio, onglet_comp, onglet_eval = st.tabs(
+    ["Démonstration Audio (.wav)", "Compression & Embarqué (C99)", "Évaluation & Généralisation (LODO)"]
+)
 
 with onglet_audio:
     if source == "Fichier téléversé" and fichier_up is None:
@@ -331,7 +388,11 @@ with onglet_audio:
 
         x_filt = pretraiter(x_brut, fs)
         fens = decouper(x_filt)
-        feats = normaliser_enreg(np.stack([extraire_mfcc(f) for f in fens]))
+        fens_totales = len(fens)
+        if nb_fen_max is not None:
+            fens = fens[:nb_fen_max]
+        feats_bruts = np.stack([extraire_mfcc(f) for f in fens])
+        feats = normaliser_enreg(feats_bruts) if utiliser_norm else feats_bruts
 
         m_fp32, m_int8, mu, sd = charger_modeles()
         X_t = torch.from_numpy((feats - mu) / sd).float()
@@ -376,15 +437,29 @@ with onglet_audio:
             help="Probabilité moyenne d'anomalie (de 0 à 1) calculée par le modèle complet en 32 bits (fp32), avec son temps d'inférence.",
             border=True,
         )
+        nb_fen_label = f"{len(fens)} / {fens_totales}" if len(fens) < fens_totales else f"{len(fens)}"
+        delta_fen = (
+            f"-{(1 - len(fens) / fens_totales):.0%} MACs · {dt_int8:.1f} ms"
+            if len(fens) < fens_totales
+            else f"int8 : {dt_int8:.1f} ms"
+        )
         c4.metric(
             "Fenêtres (2,5 s)",
-            f"{len(fens)}",
-            f"int8 : {dt_int8:.1f} ms",
-            help="Nombre de segments de 2,5 s découpés dans l'audio (recouvrement de 50 %, soit un pas de 1,25 s) et temps d'inférence total en int8.",
+            nb_fen_label,
+            delta_fen,
+            help="Nombre de segments de 2,5 s analysés (recouvrement de 50 %, soit un pas de 1,25 s) et temps d'inférence total en int8.",
             border=True,
         )
 
-        st.progress(min(max(score_int8, 0.0), 1.0), text=f"Score d'anomalie int8 : {score_int8:.1%} (seuil à {seuil:.0%})")
+        st.markdown(
+            f"Score d'anomalie int8 : **{score_int8:.1%}** (seuil à {seuil:.0%})",
+            help=(
+                "Probabilité moyenne d'anomalie estimée par le modèle int8 sur l'ensemble des fenêtres "
+                "de 2,5 s. Si ce score est supérieur ou égal au seuil fixé dans la barre latérale, "
+                "l'enregistrement est classé ANORMAL."
+            ),
+        )
+        st.progress(min(max(score_int8, 0.0), 1.0))
         st.caption(
             "La quantification int8 (BatchNorm fusionnées, poids 8 bits) réduit la taille des poids d'un facteur ~4 "
             "tout en conservant une probabilité quasi identique à la version float32."
@@ -392,16 +467,20 @@ with onglet_audio:
 
         col_g, col_d = st.columns(2)
         with col_g:
-            st.subheader("Signal PCG filtré (20–400 Hz, 1 000 Hz)")
-            pas_aff = max(1, len(x_filt) // 2000)
-            st.line_chart(pd.DataFrame({"Amplitude": x_filt[::pas_aff]}), height=220)
+            st.markdown('<div class="pcg-section-title">Signal PCG filtré (20–400 Hz, 1 000 Hz)</div>', unsafe_allow_html=True)
             st.caption(
                 "Le filtre passe-bande 20–400 Hz isole les bruits cardiaques fondamentaux (S1/S2) et les souffles, "
                 "tout en éliminant le bruit basse fréquence (< 20 Hz) et haute fréquence (> 400 Hz)."
             )
+            pas_aff = max(1, len(x_filt) // 2000)
+            st.line_chart(pd.DataFrame({"Amplitude": x_filt[::pas_aff]}), height=220)
 
         with col_d:
-            st.subheader("Évolution des probabilités par fenêtre")
+            st.markdown('<div class="pcg-section-title">Évolution des probabilités par fenêtre</div>', unsafe_allow_html=True)
+            st.caption(
+                "Chaque point correspond à une fenêtre de 2,5 s (recouvrement 50 %). La moyenne cumulée montre "
+                "comment la décision converge au fil du signal (principe de la décision anticipée)."
+            )
             df_p = pd.DataFrame(
                 {
                     "fp32": p_fp32,
@@ -410,14 +489,14 @@ with onglet_audio:
                 }
             )
             st.line_chart(df_p, height=220)
-            st.caption(
-                "Chaque point correspond à une fenêtre de 2,5 s (recouvrement 50 %). La moyenne cumulée montre "
-                "comment la décision converge au fil du signal (principe de la décision anticipée)."
-            )
 
         col_spec, col_env = st.columns(2)
         with col_spec:
-            st.subheader("Spectre en fréquence (20–400 Hz)")
+            st.markdown('<div class="pcg-section-title">Spectre en fréquence (20–400 Hz)</div>', unsafe_allow_html=True)
+            st.caption(
+                "Les bruits normaux S1/S2 concentrent leur énergie entre 20 et 150 Hz ; "
+                "un souffle ou bruit parasite ajoute de l'énergie au-delà de 150 Hz."
+            )
             freqs_w, psd_w = welch(x_filt, fs=FS, nperseg=min(512, len(x_filt)))
             masque_f = (freqs_w >= 20) & (freqs_w <= 400)
             psd_rel = psd_w[masque_f] / (psd_w[masque_f].max() + 1e-12)
@@ -433,13 +512,13 @@ with onglet_audio:
                 .properties(height=220)
             )
             st.altair_chart(chart_spec, use_container_width=True)
-            st.caption(
-                "Les bruits normaux S1/S2 concentrent leur énergie entre 20 et 150 Hz ; "
-                "un souffle ou bruit parasite ajoute de l'énergie au-delà de 150 Hz."
-            )
 
         with col_env:
-            st.subheader("Enveloppe des battements (10 premières s)")
+            st.markdown('<div class="pcg-section-title">Enveloppe des battements (10 premières s)</div>', unsafe_allow_html=True)
+            st.caption(
+                "L'enveloppe lissée met en évidence la régularité des pics S1/S2 (« boum-ta ») "
+                "et l'éventuelle activité acoustique entre deux battements."
+            )
             n_env = min(len(x_filt), 10 * FS)
             env = np.abs(hilbert(x_filt[:n_env]))
             env = np.convolve(env, np.ones(50) / 50, mode="same")
@@ -457,12 +536,17 @@ with onglet_audio:
                 .properties(height=220)
             )
             st.altair_chart(chart_env, use_container_width=True)
-            st.caption(
-                "L'enveloppe lissée met en évidence la régularité des pics S1/S2 (« boum-ta ») "
-                "et l'éventuelle activité acoustique entre deux battements."
-            )
 
-        st.subheader("Carte MFCC normalisée de la 1re fenêtre (13 coefficients × 75 instants)")
+        titre_mfcc = (
+            "Carte MFCC normalisée de la 1re fenêtre (13 coefficients × 75 instants)"
+            if utiliser_norm
+            else "Carte MFCC brute (sans normalisation) de la 1re fenêtre (13 coefficients × 75 instants)"
+        )
+        st.markdown(f'<div class="pcg-section-title">{titre_mfcc}</div>', unsafe_allow_html=True)
+        st.caption(
+            "Cette carte temps-fréquence (13 coefficients MFCC sur 75 trames, soit 2,5 s) est l'entrée fournie au réseau TC-ResNet8 ; "
+            "la normalisation par enregistrement réduit les écarts de gain et de capteur entre bases."
+        )
         mfcc0 = feats[0]
         df_hm = pd.DataFrame(
             [(c, t, float(mfcc0[c, t])) for c in range(mfcc0.shape[0]) for t in range(mfcc0.shape[1])],
@@ -488,6 +572,16 @@ with onglet_audio:
             st.dataframe(pd.DataFrame(mfcc0).round(2), height=200)
 
 with onglet_comp:
+    st.markdown(
+        """
+        <div class="pcg-info-box">
+            <strong>À propos — Compression &amp; Embarqué (C99) :</strong>
+            optimisation de <b>TC-ResNet8</b> pour microcontrôleur (quantification <code>int8</code> / 3 bits, élagage <code>L1</code> et structuré, distillation) : empreinte Flash (<code>ko_brut</code> / <code>ko_zlib</code>), coût (<code>MACs</code>) et implémentation C99 statique (<code>embarque/</code>).
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
     st.subheader("Comparatif des techniques de compression et adéquation embarquée")
     if FIG_COMP.exists():
         st.image(str(FIG_COMP), caption="A. Compromis taille/précision en LODO — B. Combinaisons élagage (torch.nn.utils.prune) + quantification")
@@ -502,6 +596,118 @@ with onglet_comp:
     )
     if CSV_PROFIL.exists():
         df_prof = pd.read_csv(CSV_PROFIL).groupby("config", sort=False)[["parcimonie", "macs", "ko_brut", "ko_zlib", "mse_logits_synth"]].mean().round(4)
+        df_plot = df_prof.reset_index()
+
+        col_c1, col_c2 = st.columns(2)
+        with col_c1:
+            st.markdown('<div class="pcg-section-title">Taille mémoire par configuration (Ko)</div>', unsafe_allow_html=True)
+            st.caption(
+                "Comparaison de la taille brute en mémoire Flash (`ko_brut`) et après compression `zlib` (`ko_zlib`). "
+                "La quantification `int8` divise déjà l'empreinte par ~3,8 par rapport au `fp32` (97,1 → 25,7 Ko), "
+                "et l'élagage L1 combiné à `int8` descend jusqu'à ~12,8 Ko compressés (ou ~10,7 Ko en allocation mixte)."
+            )
+            df_taille = df_plot.melt(
+                id_vars="config",
+                value_vars=["ko_brut", "ko_zlib"],
+                var_name="Type",
+                value_name="Taille (Ko)",
+            )
+            df_taille["Type"] = df_taille["Type"].replace({"ko_brut": "Brut (Ko)", "ko_zlib": "Compressé zlib (Ko)"})
+            chart_taille = (
+                alt.Chart(df_taille)
+                .mark_bar()
+                .encode(
+                    x=alt.X("config:N", sort=None, title="Configuration", axis=alt.Axis(labelAngle=-35)),
+                    y=alt.Y("Taille (Ko):Q"),
+                    xOffset="Type:N",
+                    color=alt.Color("Type:N", scale=alt.Scale(range=["#1f77b4", "#e63946"])),
+                    tooltip=["config", "Type", alt.Tooltip("Taille (Ko):Q", format=".2f")],
+                )
+                .properties(height=260)
+            )
+            st.altair_chart(chart_taille, use_container_width=True)
+
+        with col_c2:
+            st.markdown('<div class="pcg-section-title">Coût de calcul (MACs) par configuration</div>', unsafe_allow_html=True)
+            st.caption(
+                "Nombre d'opérations multiply-accumulate (MACs) par fenêtre de 2,5 s. L'élagage non structuré (`l1_*`) "
+                "et la quantification conservent le même volume de calcul (429 630 MACs), tandis que l'élagage structuré "
+                "(`struct_30`, `struct_50`) supprime des canaux entiers et réduit les MACs jusqu'à 233 880 (-46 %). "
+                "Survolez une barre pour voir la distorsion (`MSE logits`)."
+            )
+            chart_macs = (
+                alt.Chart(df_plot)
+                .mark_bar(color="#7b2cbf")
+                .encode(
+                    x=alt.X("config:N", sort=None, title="Configuration", axis=alt.Axis(labelAngle=-35)),
+                    y=alt.Y("macs:Q", title="MACs"),
+                    tooltip=["config", alt.Tooltip("macs:Q", format=",.0f"), alt.Tooltip("mse_logits_synth:Q", title="MSE logits", format=".4f")],
+                )
+                .properties(height=260)
+            )
+            st.altair_chart(chart_macs, use_container_width=True)
+
         st.dataframe(df_prof, use_container_width=True)
+
+with onglet_eval:
+    st.markdown(
+        """
+        <div class="pcg-info-box">
+            <strong>À propos — Évaluation &amp; Généralisation (LODO) :</strong>
+            validation <i>Leave-One-Dataset-Out</i> sur les 6 bases PhysioNet (<code>a</code>–<code>f</code>, 3 240 enregistrements) — entraînement sur 5 bases, test sur la 6<sup>e</sup> (<b>0,642</b> de MAcc LODO, dont <b>+0,136</b> grâce à la normalisation par enregistrement) et comparatif de 15 modèles.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if CSV_LODO.exists():
+        df_lodo = pd.read_csv(CSV_LODO)
+        col_l1, col_l2 = st.columns([1.25, 1])
+        with col_l1:
+            st.markdown('<div class="pcg-section-title">Performance LODO par base PhysioNet (a à f)</div>', unsafe_allow_html=True)
+            st.caption(
+                "Comparaison de la `MAcc`, de la Sensibilité (`Se`) et de la Spécificité (`Sp`) lorsque chaque base est évaluée hors entraînement. "
+                "On observe des régimes d'erreur opposés entre capteurs (ex. `a` très spécifique mais peu sensible, `f` inversement)."
+            )
+            df_lodo_m = df_lodo.melt(
+                id_vars="base",
+                value_vars=["macc", "se", "sp"],
+                var_name="Métrique",
+                value_name="Score",
+            )
+            df_lodo_m["Métrique"] = df_lodo_m["Métrique"].replace({"macc": "MAcc", "se": "Sensibilité (Se)", "sp": "Spécificité (Sp)"})
+            chart_lodo = (
+                alt.Chart(df_lodo_m)
+                .mark_bar()
+                .encode(
+                    x=alt.X("base:N", title="Base PhysioNet"),
+                    y=alt.Y("Score:Q", scale=alt.Scale(domain=[0, 1.05])),
+                    xOffset="Métrique:N",
+                    color=alt.Color("Métrique:N", scale=alt.Scale(range=["#1f77b4", "#e63946", "#2a9d8f"])),
+                    tooltip=["base", "Métrique", alt.Tooltip("Score:Q", format=".3f")],
+                )
+                .properties(height=270)
+            )
+            st.altair_chart(chart_lodo, use_container_width=True)
+
+        with col_l2:
+            st.markdown('<div class="pcg-section-title">Détail des métriques par base</div>', unsafe_allow_html=True)
+            st.caption("Effectifs (`enregistrements`, `anormaux`) et scores moyens sur 3 graines par base cible.")
+            df_aff = df_lodo[["base", "enregistrements", "anormaux", "macc", "se", "sp", "auc"]].copy()
+            for col in ["macc", "se", "sp", "auc"]:
+                df_aff[col] = df_aff[col].round(3)
+            st.dataframe(df_aff, use_container_width=True, hide_index=True, height=265)
+
+    col_f1, col_f2 = st.columns(2)
+    with col_f1:
+        if FIG_ABLATION.exists():
+            st.markdown('<div class="pcg-section-title">Étude d\'ablation (leviers de généralisation)</div>', unsafe_allow_html=True)
+            st.caption("Impact de chaque composant du pipeline sur la `MAcc` en LODO (la normalisation par enregistrement apporte +0,136).")
+            st.image(str(FIG_ABLATION), use_container_width=True)
+    with col_f2:
+        if FIG_FAMILLES.exists():
+            st.markdown('<div class="pcg-section-title">Comparaison entre familles d\'architectures</div>', unsafe_allow_html=True)
+            st.caption("Banc d'essai équitable (15 modèles de 5 familles) : les convolutions 1D temporelles (TC-ResNet8/6, CNN 1D) offrent le meilleur compromis coût/précision.")
+            st.image(str(FIG_FAMILLES), use_container_width=True)
 
 afficher_pied_de_page()
