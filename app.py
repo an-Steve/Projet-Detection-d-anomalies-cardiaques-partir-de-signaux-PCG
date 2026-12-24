@@ -12,11 +12,12 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 import torch
-from scipy.fft import dct
 from scipy.io import wavfile
-from scipy.signal import butter, hilbert, resample_poly, sosfiltfilt, welch
+from scipy.signal import hilbert, resample_poly, welch
 
 from pcg.compression import charger_modele_seul, fusionner_bn, quantifier_int8_poids
+from pcg.mfcc import FS, decouper, mfcc, pretraiter
+from pcg.train import normaliser_enregistrements
 
 RACINE = Path(__file__).resolve().parent
 MODELE_PT = RACINE / "models" / "meilleur_modele.pt"
@@ -29,73 +30,30 @@ FIG_FAMILLES = RACINE / "results" / "figures" / "13_familles.png"
 
 DESCRIPTIONS_AUDIO = {
     "exemple_synthetique.wav": "Signal synthétique de test (10,0 s, ~72 bpm) : battements réguliers et très nets (« boum-ta » S1/S2) sur un léger souffle de fond uniforme.",
-    "physionet_a0001_anormal.wav": "Enregistrement réel PhysioNet — base a (35,7 s, ~61 bpm, anormal) : battements S1/S2 sourds accompagnés de bruits parasites/frottements et d'un léger souffle entre les battements.",
-    "physionet_a0002_anormal.wav": "Enregistrement réel PhysioNet — base a (20,8 s, ~78 bpm, anormal) : souffle cardiaque nettement audible (composante moyenne/haute fréquence marquée) se superposant aux battements S1/S2.",
-    "physionet_a0006_anormal.wav": "Enregistrement réel PhysioNet — base a (20,8 s, ~79 bpm, anormal) : battements graves S1/S2 avec variations d'amplitude et bruits additionnels de basse fréquence entre les cycles.",
-    "physionet_a0007_normal.wav": "Enregistrement réel PhysioNet — base a (35,7 s, ~61 bpm, normal) : rythme cardiaque régulier avec deux bruits S1/S2 (« boum-ta ») bien distincts et des silences propres entre les battements.",
-    "physionet_a0014_anormal.wav": "Enregistrement réel PhysioNet — base a (35,7 s, ~55 bpm, anormal) : rythme lent avec bruits cardiaques étouffés et souffle prolongé entre S1 et S2.",
-    "physionet_a0016_normal.wav": "Enregistrement réel PhysioNet — base a (30,8 s, ~61 bpm, normal) : battements S1/S2 réguliers et bien marqués, sans souffle pathologique audible.",
-    "physionet_a0025_normal.wav": "Enregistrement réel PhysioNet — base a (31,1 s, ~63 bpm, normal) : rythme calme et régulier, bruits graves S1/S2 nets avec très peu de bruit de fond.",
-    "physionet_b0002_normal.wav": "Enregistrement réel PhysioNet — base b (8,0 s, ~71 bpm, normal) : court extrait clinique au rythme régulier, bruits S1/S2 (« boum-ta ») clairs et bien séparés.",
-    "physionet_c0001_anormal.wav": "Enregistrement réel PhysioNet — base c (22,7 s, anormal) : battements rapides/irréguliers avec bruits graves marqués entre les cycles cardiaques.",
-    "physionet_d0001_normal.wav": "Enregistrement réel PhysioNet — base d (6,6 s, ~51 bpm, normal) : court extrait au rythme lent et régulier, bruits S1/S2 doux et distincts.",
+    "physionet_a0001_anormal.wav": "Enregistrement réel PhysioNet, base a (35,7 s, ~61 bpm, anormal) : battements S1/S2 sourds accompagnés de bruits parasites/frottements et d'un léger souffle entre les battements.",
+    "physionet_a0002_anormal.wav": "Enregistrement réel PhysioNet, base a (20,8 s, ~78 bpm, anormal) : souffle cardiaque nettement audible (composante moyenne/haute fréquence marquée) se superposant aux battements S1/S2.",
+    "physionet_a0006_anormal.wav": "Enregistrement réel PhysioNet, base a (20,8 s, ~79 bpm, anormal) : battements graves S1/S2 avec variations d'amplitude et bruits additionnels de basse fréquence entre les cycles.",
+    "physionet_a0007_normal.wav": "Enregistrement réel PhysioNet, base a (35,7 s, ~61 bpm, normal) : rythme cardiaque régulier avec deux bruits S1/S2 (« boum-ta ») bien distincts et des silences propres entre les battements.",
+    "physionet_a0014_anormal.wav": "Enregistrement réel PhysioNet, base a (35,7 s, ~55 bpm, anormal) : rythme lent avec bruits cardiaques étouffés et souffle prolongé entre S1 et S2.",
+    "physionet_a0016_normal.wav": "Enregistrement réel PhysioNet, base a (30,8 s, ~61 bpm, normal) : battements S1/S2 réguliers et bien marqués, sans souffle pathologique audible.",
+    "physionet_a0025_normal.wav": "Enregistrement réel PhysioNet, base a (31,1 s, ~63 bpm, normal) : rythme calme et régulier, bruits graves S1/S2 nets avec très peu de bruit de fond.",
+    "physionet_b0002_normal.wav": "Enregistrement réel PhysioNet, base b (8,0 s, ~71 bpm, normal) : court extrait clinique au rythme régulier, bruits S1/S2 (« boum-ta ») clairs et bien séparés.",
+    "physionet_c0001_anormal.wav": "Enregistrement réel PhysioNet, base c (22,7 s, anormal) : battements rapides/irréguliers avec bruits graves marqués entre les cycles cardiaques.",
+    "physionet_d0001_normal.wav": "Enregistrement réel PhysioNet, base d (6,6 s, ~51 bpm, normal) : court extrait au rythme lent et régulier, bruits S1/S2 doux et distincts.",
 }
 
-FS = 1000
-BANDE = (20, 400)
-DUREE = 2.5
-N_FFT, PAS_FFT = 128, 32
-N_MEL, N_MFCC = 26, 13
 
-
-def pretraiter(x, fs_orig=2000):
-    x = np.asarray(x, dtype=np.float64)
+def calculer_mfcc(x_brut, fs, nb_fen_max=None, normaliser=True):
+    """Même calcul que pcg/predire.py. Renvoie le signal filtré, les MFCC et le nombre total de fenêtres."""
+    x = np.asarray(x_brut, dtype=np.float64)
     if x.ndim > 1:
         x = x.mean(axis=1)
-    if fs_orig != FS:
-        x = resample_poly(x, FS, fs_orig)
-    x = sosfiltfilt(butter(3, BANDE, btype="band", fs=FS, output="sos"), x)
-    return (x - x.mean()) / (x.std() + 1e-10)
-
-
-def decouper(x, duree=DUREE):
-    fenetre, pas = int(duree * FS), int(duree * FS / 2)
-    if len(x) < fenetre:
-        x = np.resize(x, fenetre)
-    debuts = list(range(0, len(x) - fenetre + 1, pas))
-    if debuts[-1] + fenetre < len(x):
-        debuts.append(len(x) - fenetre)
-    return np.stack([x[d : d + fenetre] for d in debuts])
-
-
-def _banc_mel():
-    hz = lambda m: 700 * (10 ** (m / 2595) - 1)
-    mel = lambda f: 2595 * np.log10(1 + f / 700)
-    pts = np.floor((N_FFT + 1) * hz(np.linspace(0, mel(FS / 2), N_MEL + 2)) / FS).astype(int)
-    fb = np.zeros((N_MEL, N_FFT // 2 + 1))
-    for i in range(N_MEL):
-        g, c, d = pts[i], pts[i + 1], pts[i + 2]
-        if c > g:
-            fb[i, g:c] = (np.arange(g, c) - g) / (c - g)
-        if d > c:
-            fb[i, c:d] = (d - np.arange(c, d)) / (d - c)
-    return fb
-
-
-FB_MEL = _banc_mel()
-FEN_HANN = np.hanning(N_FFT)
-
-
-def extraire_mfcc(fenetre):
-    trames = np.lib.stride_tricks.sliding_window_view(fenetre, N_FFT)[::PAS_FFT]
-    spec = np.abs(np.fft.rfft(trames * FEN_HANN)) ** 2
-    energie = np.log(np.maximum(spec @ FB_MEL.T, 1e-10))
-    return dct(energie, type=2, axis=1, norm="ortho")[:, :N_MFCC].T.astype(np.float32)
-
-
-def normaliser_enreg(feats):
-    c = feats - feats.mean(axis=(0, 2), keepdims=True)
-    return c / np.sqrt((c**2).mean(axis=(0, 2), keepdims=True) + 1e-8)
+    x_filt = pretraiter(x, fs)
+    fens = decouper(x_filt)
+    feats = np.stack([mfcc(f) for f in fens[:nb_fen_max]]).astype(np.float32)
+    if normaliser:
+        feats = normaliser_enregistrements(feats, np.zeros(len(feats)))
+    return x_filt, feats, len(fens)
 
 
 def _wav_normalise(x_brut, fs):
@@ -104,6 +62,9 @@ def _wav_normalise(x_brut, fs):
     if x.ndim > 1:
         x = x.mean(axis=1)
     x = x - x.mean()
+    if fs < 8000:  # les navigateurs ne lisent pas les .wav à 2 000 Hz
+        k = int(np.ceil(16000 / fs))
+        x, fs = resample_poly(x, k, 1), fs * k
     pic = np.max(np.abs(x))
     if pic > 0:
         x = 0.85 * x / pic
@@ -179,7 +140,7 @@ FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fil
     <circle cx="58" cy="36" r="4" fill="#e63946"/>
 </svg>"""
 
-st.set_page_config(page_title="Dépistage PCG — TC-ResNet8", page_icon=FAVICON_SVG, layout="wide")
+st.set_page_config(page_title="Dépistage PCG : TC-ResNet8", page_icon=FAVICON_SVG, layout="wide")
 st.markdown(
     """
     <style>
@@ -268,7 +229,7 @@ if not st.session_state["demarre"]:
         """
         <div style="text-align: center; padding: 4px 16px 6px 16px; animation: fadeUp 0.55s ease-out both;">
             <h1 style="font-size: 2.25rem; margin: 0 0 6px 0; color: var(--text-color);">
-                Classification de sons cardiaques (PCG) — TC-ResNet8
+                Classification de sons cardiaques (PCG) : TC-ResNet8
             </h1>
             <p style="font-size: 1rem; opacity: 0.82; max-width: 700px; margin: 0 auto 14px auto;">
                 Dépistage automatique Normal / Anormal · Base PhysioNet 2016 · Comparaison fp32 vs int8 &amp; Embarqué C99
@@ -285,7 +246,7 @@ if not st.session_state["demarre"]:
     )
     _, col_btn, _ = st.columns([2, 1.5, 2])
     with col_btn:
-        if st.button("Accéder au démonstrateur →", type="primary", use_container_width=True):
+        if st.button("Accéder au démonstrateur →", type="primary", width="stretch"):
             st.session_state["demarre"] = True
             st.rerun()
     afficher_pied_de_page(compact=True)
@@ -298,7 +259,7 @@ st.markdown(
                   stroke="#e63946" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
             <circle class="pcg-dot" cx="114" cy="24" r="3.5" fill="#e63946"/>
         </svg>
-        <h1 style="margin: 0; padding: 0; font-size: 2.1rem; line-height: 1.2;">Classification de sons cardiaques (PCG) — TC-ResNet8</h1>
+        <h1 style="margin: 0; padding: 0; font-size: 2.1rem; line-height: 1.2;">Classification de sons cardiaques (PCG) : TC-ResNet8</h1>
         <svg width="72" height="32" viewBox="0 0 120 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
             <path class="pcg-pulse-line" d="M2 22 H28 L36 14 L44 30 L54 4 L64 36 L72 20 L80 24 H118"
                   stroke="#e63946" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -314,7 +275,7 @@ if not EXEMPLE_WAV.exists():
     creer_exemple_synthetique(EXEMPLE_WAV)
 
 with st.sidebar:
-    if st.button("← Page d'accueil", use_container_width=True):
+    if st.button("← Page d'accueil", width="stretch"):
         st.session_state["demarre"] = False
         st.rerun()
     st.header("Paramètres")
@@ -322,7 +283,7 @@ with st.sidebar:
     noms_ex = [p.name for p in exemples_dispo]
     param_ex = st.query_params.get("exemple")
     idx_defaut = noms_ex.index(param_ex) if param_ex in noms_ex else (
-        noms_ex.index("physionet_a0001_anormal.wav") if "physionet_a0001_anormal.wav" in noms_ex else 0
+        noms_ex.index("physionet_a0002_anormal.wav") if "physionet_a0002_anormal.wav" in noms_ex else 0
     )
     source = st.radio("Source audio (.wav)", ["Exemple du dossier exemples/", "Fichier téléversé"])
     fichier_up = None
@@ -350,7 +311,7 @@ with st.sidebar:
     utiliser_norm = st.checkbox(
         "Normalisation MFCC par enregistrement",
         value=True,
-        help="Centre et réduit les MFCC sur l'enregistrement (+0,136 de MAcc en LODO). Décochez pour observer l'effet sans normalisation.",
+        help="Centre et réduit les MFCC sur l'enregistrement (+0,17 de MAcc en LODO dans l'ablation). Décochez pour observer l'effet sans normalisation.",
     )
     with st.container(border=True):
         st.markdown(
@@ -358,7 +319,7 @@ with st.sidebar:
             "- Paramètres : `25 056`\n"
             "- Calcul : `0,43 M MACs / fenêtre`\n"
             "- Poids `int8` : `25,7 Ko` (vs `97,9 Ko` fp32)\n"
-            "- Pic RAM activations : `1,7 Ko`"
+            "- Pic RAM activations : `1,7 Ko` (théorique, `int8`)"
         )
 
 onglet_audio, onglet_comp, onglet_eval = st.tabs(
@@ -375,24 +336,26 @@ with onglet_audio:
 
         duree_s = len(x_brut) / fs
         if chemin_sel is not None and chemin_sel.name in DESCRIPTIONS_AUDIO:
-            st.caption(f"🎧 **Ce que l'on entend :** {DESCRIPTIONS_AUDIO[chemin_sel.name]}")
+            st.caption(f"**Ce que l'on entend :** {DESCRIPTIONS_AUDIO[chemin_sel.name]}")
         else:
             st.caption(
-                f"🎧 **Ce que l'on entend :** enregistrement PCG ({duree_s:.1f} s, {fs} Hz) — "
-                "écoutez la régularité des deux bruits S1/S2 (« boum-ta ») et l'éventuelle présence d'un souffle."
+                f"**Ce que l'on entend :** enregistrement PCG ({duree_s:.1f} s, {fs} Hz). "
+                "Écoutez la régularité des deux bruits S1/S2 (« boum-ta ») et l'éventuelle présence d'un souffle."
+            )
+        if chemin_sel is not None and chemin_sel.name.startswith("physionet_"):
+            _, ident, etiquette = chemin_sel.stem.split("_")
+            role = "à la validation (arrêt anticipé)" if ident[0] == "a" else "à l'entraînement"
+            st.caption(
+                f"Étiquette réelle : {etiquette}. La base {ident[0]} a servi {role} du modèle livré : "
+                "ce verdict montre le fonctionnement, il ne mesure pas la performance."
             )
         st.warning(
             "Note d'écoute : les bruits cardiaques se situent principalement entre 20 et 150 Hz (basses fréquences) ; "
             "ils s'entendent beaucoup mieux avec un casque ou des écouteurs que sur de petits haut-parleurs d'ordinateur portable."
         )
 
-        x_filt = pretraiter(x_brut, fs)
-        fens = decouper(x_filt)
-        fens_totales = len(fens)
-        if nb_fen_max is not None:
-            fens = fens[:nb_fen_max]
-        feats_bruts = np.stack([extraire_mfcc(f) for f in fens])
-        feats = normaliser_enreg(feats_bruts) if utiliser_norm else feats_bruts
+        x_filt, feats, fens_totales = calculer_mfcc(x_brut, fs, nb_fen_max, utiliser_norm)
+        nb_fen = len(feats)
 
         m_fp32, m_int8, mu, sd = charger_modeles()
         X_t = torch.from_numpy((feats - mu) / sd).float()
@@ -411,9 +374,9 @@ with onglet_audio:
         marge = score_int8 - seuil
 
         if decision == "ANORMAL":
-            st.error(f"**Verdict : ANORMAL** — Probabilité int8 de `{score_int8:.1%}` (supérieure ou égale au seuil de `{seuil:.0%}`).")
+            st.error(f"**Verdict : ANORMAL.** Probabilité int8 de `{score_int8:.1%}` (supérieure ou égale au seuil de `{seuil:.0%}`).")
         else:
-            st.success(f"**Verdict : NORMAL** — Probabilité int8 de `{score_int8:.1%}` (inférieure au seuil de `{seuil:.0%}`).")
+            st.success(f"**Verdict : NORMAL.** Probabilité int8 de `{score_int8:.1%}` (inférieure au seuil de `{seuil:.0%}`).")
 
         c1, c2, c3, c4 = st.columns(4)
         c1.metric(
@@ -437,10 +400,10 @@ with onglet_audio:
             help="Probabilité moyenne d'anomalie (de 0 à 1) calculée par le modèle complet en 32 bits (fp32), avec son temps d'inférence.",
             border=True,
         )
-        nb_fen_label = f"{len(fens)} / {fens_totales}" if len(fens) < fens_totales else f"{len(fens)}"
+        nb_fen_label = f"{nb_fen} / {fens_totales}" if nb_fen < fens_totales else f"{nb_fen}"
         delta_fen = (
-            f"-{(1 - len(fens) / fens_totales):.0%} MACs · {dt_int8:.1f} ms"
-            if len(fens) < fens_totales
+            f"-{(1 - nb_fen / fens_totales):.0%} MACs · {dt_int8:.1f} ms"
+            if nb_fen < fens_totales
             else f"int8 : {dt_int8:.1f} ms"
         )
         c4.metric(
@@ -511,7 +474,7 @@ with onglet_audio:
                 )
                 .properties(height=220)
             )
-            st.altair_chart(chart_spec, use_container_width=True)
+            st.altair_chart(chart_spec, width="stretch")
 
         with col_env:
             st.markdown('<div class="pcg-section-title">Enveloppe des battements (10 premières s)</div>', unsafe_allow_html=True)
@@ -535,7 +498,7 @@ with onglet_audio:
                 )
                 .properties(height=220)
             )
-            st.altair_chart(chart_env, use_container_width=True)
+            st.altair_chart(chart_env, width="stretch")
 
         titre_mfcc = (
             "Carte MFCC normalisée de la 1re fenêtre (13 coefficients × 75 instants)"
@@ -563,7 +526,7 @@ with onglet_audio:
             )
             .properties(height=230)
         )
-        st.altair_chart(chart_mfcc, use_container_width=True)
+        st.altair_chart(chart_mfcc, width="stretch")
         st.caption(
             "Les 13 coefficients cepstraux (MFCC) résument le spectre acoustique de la fenêtre de 2,5 s "
             "et servent de canaux d'entrée aux convolutions temporelles 1D de TC-ResNet8."
@@ -575,23 +538,24 @@ with onglet_comp:
     st.markdown(
         """
         <div class="pcg-info-box">
-            <strong>À propos — Compression &amp; Embarqué (C99) :</strong>
+            <strong>Compression et code embarqué (C99) :</strong>
             optimisation de <b>TC-ResNet8</b> pour microcontrôleur (quantification <code>int8</code> / 3 bits, élagage <code>L1</code> et structuré, distillation) : empreinte Flash (<code>ko_brut</code> / <code>ko_zlib</code>), coût (<code>MACs</code>) et implémentation C99 statique (<code>embarque/</code>).
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    st.subheader("Comparatif des techniques de compression et adéquation embarquée")
+    st.subheader("Comparaison des techniques de compression")
     if FIG_COMP.exists():
-        st.image(str(FIG_COMP), caption="A. Compromis taille/précision en LODO — B. Combinaisons élagage (torch.nn.utils.prune) + quantification")
+        st.image(str(FIG_COMP), caption="A. Compromis taille/précision en LODO. B. Combinaisons élagage (torch.nn.utils.prune) + quantification")
     st.markdown(
         """
-- **Meilleur résultat sans perte (`PTQ uniforme int8`)** : **0,636** de MAcc LODO (`+0,002` vs `fp32`), poids+échelles **25,7 Ko**, pic d'activations **1,7 Ko**.
-- **Meilleur compromis global (`TC-ResNet6`)** : **0,641** de MAcc LODO, **10,5 Ko** en `int8` (`-57 %` de paramètres) et **0,29 M MACs** (`-33 %` de calcul).
-- **Taille minimale (`TC-ResNet4 distillé` / `Mixte 3 bits`)** : **3,9 Ko** (`0,635` de MAcc, `p = 0,094`) ou **10,7 Ko** sans réentraînement (`0,632`).
-- **Élagage + `int8` (`pcg/compression.py`)** : `L1 70 % + int8` réduit la taille compressée `zlib` à **12,8 Ko** (`-48,5 %` vs `int8`).
-- **Déploiement C99 autonome (`embarque/`)** : `24 645` octets de poids `int8` + `1 648` octets d'échelles/biais en Flash, 4 tampons statiques sans `malloc`.
+- `int8` uniforme : MAcc LODO de 0,636 (0,634 en `fp32`), 25,7 Ko avec les échelles. Pic d'activations de 1,7 Ko en théorie ; le code C actuel calcule en `float32` avec 12 000 octets de tampons.
+- TC-ResNet6 : 0,641, soit autant que TC-ResNet8 (0,642), pour 10,5 Ko en `int8` et 0,29 M MACs.
+- TC-ResNet4 distillé : 0,635 pour 3,9 Ko (gain de la distillation non significatif, `p = 0,094`).
+- Quantification mixte, 3 bits en moyenne : 0,632 pour 10,7 Ko, sans réentraînement.
+- Élagage + `int8` : non retenu. À 30 %, le MAcc est conservé (0,641) mais la taille `zlib` ne passe que de 24,8 à 21,7 Ko ; à 50 % il tombe à 0,611, à 70 % à 0,538.
+- Code C99 (`embarque/`) : 24 645 octets de poids `int8`, 1 648 octets d'échelles et de biais, pas de `malloc`. Il n'a pas été testé sur une carte.
         """
     )
     if CSV_PROFIL.exists():
@@ -604,7 +568,7 @@ with onglet_comp:
             st.caption(
                 "Comparaison de la taille brute en mémoire Flash (`ko_brut`) et après compression `zlib` (`ko_zlib`). "
                 "La quantification `int8` divise déjà l'empreinte par ~3,8 par rapport au `fp32` (97,1 → 25,7 Ko), "
-                "et l'élagage L1 combiné à `int8` descend jusqu'à ~12,8 Ko compressés (ou ~10,7 Ko en allocation mixte)."
+                "et l'élagage L1 combiné à `int8` descend jusqu'à ~12,8 Ko compressés, mais avec une forte perte de MAcc (0,538 à 70 %). L'allocation mixte atteint ~10,7 Ko pour 0,632."
             )
             df_taille = df_plot.melt(
                 id_vars="config",
@@ -625,7 +589,7 @@ with onglet_comp:
                 )
                 .properties(height=260)
             )
-            st.altair_chart(chart_taille, use_container_width=True)
+            st.altair_chart(chart_taille, width="stretch")
 
         with col_c2:
             st.markdown('<div class="pcg-section-title">Coût de calcul (MACs) par configuration</div>', unsafe_allow_html=True)
@@ -645,16 +609,16 @@ with onglet_comp:
                 )
                 .properties(height=260)
             )
-            st.altair_chart(chart_macs, use_container_width=True)
+            st.altair_chart(chart_macs, width="stretch")
 
-        st.dataframe(df_prof, use_container_width=True)
+        st.dataframe(df_prof, width="stretch")
 
 with onglet_eval:
     st.markdown(
         """
         <div class="pcg-info-box">
-            <strong>À propos — Évaluation &amp; Généralisation (LODO) :</strong>
-            validation <i>Leave-One-Dataset-Out</i> sur les 6 bases PhysioNet (<code>a</code>–<code>f</code>, 3 240 enregistrements) — entraînement sur 5 bases, test sur la 6<sup>e</sup> (<b>0,642</b> de MAcc LODO, dont <b>+0,136</b> grâce à la normalisation par enregistrement) et comparatif de 15 modèles.
+            <strong>Évaluation entre bases (LODO) :</strong>
+            validation <i>leave-one-database-out</i> sur les 6 bases PhysioNet (<code>a</code> à <code>f</code>, 3 240 enregistrements) : entraînement sur 4 bases, arrêt anticipé sur une 5<sup>e</sup>, test sur la 6<sup>e</sup> (<b>0,642</b> de MAcc LODO ; la normalisation par enregistrement apporte <b>+0,17</b> dans l'ablation) et comparatif de 15 modèles.
         </div>
         """,
         unsafe_allow_html=True,
@@ -688,7 +652,7 @@ with onglet_eval:
                 )
                 .properties(height=270)
             )
-            st.altair_chart(chart_lodo, use_container_width=True)
+            st.altair_chart(chart_lodo, width="stretch")
 
         with col_l2:
             st.markdown('<div class="pcg-section-title">Détail des métriques par base</div>', unsafe_allow_html=True)
@@ -696,18 +660,18 @@ with onglet_eval:
             df_aff = df_lodo[["base", "enregistrements", "anormaux", "macc", "se", "sp", "auc"]].copy()
             for col in ["macc", "se", "sp", "auc"]:
                 df_aff[col] = df_aff[col].round(3)
-            st.dataframe(df_aff, use_container_width=True, hide_index=True, height=265)
+            st.dataframe(df_aff, width="stretch", hide_index=True, height=265)
 
     col_f1, col_f2 = st.columns(2)
     with col_f1:
         if FIG_ABLATION.exists():
-            st.markdown('<div class="pcg-section-title">Étude d\'ablation (leviers de généralisation)</div>', unsafe_allow_html=True)
-            st.caption("Impact de chaque composant du pipeline sur la `MAcc` en LODO (la normalisation par enregistrement apporte +0,136).")
-            st.image(str(FIG_ABLATION), use_container_width=True)
+            st.markdown('<div class="pcg-section-title">Étude d\'ablation</div>', unsafe_allow_html=True)
+            st.caption("Impact de chaque composant du pipeline sur la `MAcc` en LODO (la normalisation par enregistrement apporte +0,17 : 0,454 → 0,626, sur un réseau plus étroit).")
+            st.image(str(FIG_ABLATION), width="stretch")
     with col_f2:
         if FIG_FAMILLES.exists():
             st.markdown('<div class="pcg-section-title">Comparaison entre familles d\'architectures</div>', unsafe_allow_html=True)
-            st.caption("Banc d'essai équitable (15 modèles de 5 familles) : les convolutions 1D temporelles (TC-ResNet8/6, CNN 1D) offrent le meilleur compromis coût/précision.")
-            st.image(str(FIG_FAMILLES), use_container_width=True)
+            st.caption("15 modèles entraînés avec la même procédure. Aucun n'est significativement différent de TC-ResNet8 ; les convolutions 1D obtiennent les MAcc les plus élevés.")
+            st.image(str(FIG_FAMILLES), width="stretch")
 
 afficher_pied_de_page()

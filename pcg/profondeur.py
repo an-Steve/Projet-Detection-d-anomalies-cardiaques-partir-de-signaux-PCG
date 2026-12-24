@@ -36,6 +36,14 @@ FAMILLES = {"tcresnet": "TC-ResNet (1D, résiduel)", "cnn1d": "Convolutif 1D", "
             "logistique": "Classique", "svm": "Classique", "foret": "Classique"}
 COULEURS = {"TC-ResNet (1D, résiduel)": "#1f5fbf", "Convolutif 1D": "#5b9bd5", "Perceptron": "#8d8d8d", "Récurrent": "#c0392b",
             "Attention": "#8e44ad", "Convolutif + récurrent": "#e08a1e", "Convolutif 2D": "#2a9d8f", "Classique": "#555555"}
+# figure 13 : décalage (points) et alignement des noms, pour qu'ils ne se chevauchent pas ; par défaut à droite du point
+DECALAGES = {
+    "m_macs": {"tcresnet6": (-8, -3, "right"), "tcresnet8": (38, 8, "left"), "tcresnet10": (29, -3, "left"), "cnn1d": (8, 4, "left"),
+               "deng": (-8, -9, "right"), "transformeur": (-8, -3, "right"), "tcresnet4": (-8, -3, "right"), "rubin": (8, -5, "left")},
+    "ms_lot1": {"tcresnet6": (-8, -3, "right"), "tcresnet8": (38, 8, "left"), "tcresnet10": (29, -3, "left"), "cnn1d": (8, 4, "left"),
+                "logistique": (-8, -3, "right"), "tcresnet4": (-8, -3, "right"), "transformeur": (-8, -3, "right"),
+                "noman": (-8, -3, "right"), "foret": (-8, -3, "right")},
+}
 PROFONDEUR = ["tcresnet4", "tcresnet6", "tcresnet8", "tcresnet10", "tcresnet12"]
 COUCHES = dict(zip(PROFONDEUR, (4, 6, 8, 10, 12)))
 COLS = ["modele", "pli", "graine", "macc_test", "se", "sp", "auc"]
@@ -160,17 +168,20 @@ def figures(t, c):
         ax.set_xticks(p.couches)
     enregistrer(fig, "12_profondeur")
     # 13 : familles
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5), sharey=True)
     for ax, (col, titre) in zip(axes, [("m_macs", "Calcul (M MACs par fenêtre, échelle log)"), ("ms_lot1", "Latence CPU, lot de 1 (ms, échelle log)")]):
         for _, r in d.iterrows():
             ax.scatter(r[col], r.macc, s=70, color=COULEURS[r.famille], edgecolor="white", zorder=3)
-            ax.annotate(NOMS[r.modele].replace("TC-ResNet", "TC-R"), (r[col], r.macc), textcoords="offset points", xytext=(5, 4), fontsize=7.5)
+            dx, dy, cote = DECALAGES[col].get(r.modele, (8, -3, "left"))
+            ax.annotate(NOMS[r.modele], (r[col], r.macc), textcoords="offset points", xytext=(dx, dy), ha=cote, fontsize=9,
+                        arrowprops=dict(arrowstyle="-", color="#999999", lw=0.6) if dx > 20 else None)
         ax.set_xscale("log")
         ax.set_xlabel(titre)
+        ax.set_xlim(d[col].min() * 0.6, d[col].max() * (40 if col == "m_macs" else 1.6))
         hasard(ax)
     axes[0].set_ylabel("MAcc en LODO")
-    axes[1].legend(handles=[plt.Line2D([], [], marker="o", ls="", color=col, label=f) for f, col in COULEURS.items()],
-                   frameon=False, fontsize=7.5, loc="lower right")
+    fig.legend(handles=[plt.Line2D([], [], marker="o", ls="", color=col, label=f) for f, col in COULEURS.items()],
+               frameon=False, fontsize=9, loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=4)
     enregistrer(fig, "13_familles")
 
 

@@ -1,6 +1,9 @@
 """Tests rapides.   Usage : python -m pytest  (depuis la racine du projet)"""
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
+import pytest
 import torch
 
 from pcg.donnees import BASE, lire, plis
@@ -201,3 +204,18 @@ def test_export_embarque():
     assert (EMBARQUE / "tcresnet8_int8.h").exists()
     assert (EMBARQUE / "tcresnet8_infer.c").exists()
     assert (EMBARQUE / "main_test.c").exists()
+
+
+def test_demo_identique_a_predire():
+    """La démonstration doit donner la même probabilité que pcg.predire sur chaque exemple."""
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    from pcg.predire import predire
+    racine = Path(__file__).resolve().parent.parent
+    for wav in sorted((racine / "exemples").glob("*.wav")):
+        app = AppTest.from_file(str(racine / "app.py"), default_timeout=120)
+        app.query_params["exemple"] = wav.name
+        app.run()
+        assert not app.exception
+        affiche = next(m.value for m in app.metric if m.label == "Probabilité fp32")
+        assert affiche == f"{predire(wav):.3f}", wav.name

@@ -14,12 +14,12 @@ from sklearn.model_selection import StratifiedKFold, train_test_split
 
 RACINE = Path(__file__).resolve().parent.parent
 BASE = next(RACINE.glob("data/classification-of-heart-sound*"), None)  # base PhysioNet décompressée
-if BASE is None:
-    raise FileNotFoundError(f"dossier PhysioNet 'classification-of-heart-sound...' introuvable dans {RACINE / 'data'}")
 
 
 def lire():
     """Lit la liste des enregistrements avec leur étiquette (-1 = normal, 1 = anormal)."""
+    if BASE is None:
+        raise FileNotFoundError(f"dossier PhysioNet 'classification-of-heart-sound...' introuvable dans {RACINE / 'data'}")
     tables = []
     for dossier in sorted(BASE.glob("training-?")):
         t = pd.read_csv(dossier / "REFERENCE.csv", header=None, names=["id", "label"])

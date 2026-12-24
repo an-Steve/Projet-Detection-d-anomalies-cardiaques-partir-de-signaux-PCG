@@ -5,3 +5,5 @@ scikit-learn
 torch
 pytest
 matplotlib
+streamlit>=1.64
+altair
