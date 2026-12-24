@@ -1,5 +1,18 @@
+# Données PhysioNet (à télécharger)
+data/
 classification-of-heart-sound*/
+
+# Python
 __pycache__/
 .pytest_cache/
-data/
+.venv/
+venv/
+
+# Fichiers produits à l'exécution
+*.log
+*.onnx
+test_embarque
+test_embarque.exe
+
+# Fichiers temporaires de Word
 ~$*

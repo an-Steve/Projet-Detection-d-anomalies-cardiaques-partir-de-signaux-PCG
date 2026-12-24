@@ -2,7 +2,7 @@
 
   1. Où va le calcul : MACs et paramètres couche par couche (figure 7_calcul_par_couche.png, results/couches.csv).
   2. La différence de MAcc entre TC-ResNet8 et Deng / Noman est-elle plus que du hasard ? Test de Wilcoxon apparié (figure
-     8_differences_appariees.png, results/tests_appaires.csv). Rubin est écarté : il n'a pas convergé (voir le rapport).
+     8_differences_appariees.png, results/tests_appaires.csv). Rubin est écarté : il n'a pas convergé (voir le README).
 
 Unité statistique : la moyenne des 3 graines par base (LODO, n = 6, p minimal possible 0,031) ou par pli (plis aléatoires, n = 5),
 car les graines d'une même base ou d'un même pli ne sont pas indépendantes. Avec deux comparaisons, p corrigé = 2 x p (Bonferroni).

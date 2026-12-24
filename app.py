@@ -29,17 +29,17 @@ FIG_ABLATION = RACINE / "results" / "figures" / "5_ablation.png"
 FIG_FAMILLES = RACINE / "results" / "figures" / "13_familles.png"
 
 DESCRIPTIONS_AUDIO = {
-    "exemple_synthetique.wav": "Signal synthétique de test (10,0 s, ~72 bpm) : battements réguliers et très nets (« boum-ta » S1/S2) sur un léger souffle de fond uniforme.",
-    "physionet_a0001_anormal.wav": "Enregistrement réel PhysioNet, base a (35,7 s, ~61 bpm, anormal) : battements S1/S2 sourds accompagnés de bruits parasites/frottements et d'un léger souffle entre les battements.",
-    "physionet_a0002_anormal.wav": "Enregistrement réel PhysioNet, base a (20,8 s, ~78 bpm, anormal) : souffle cardiaque nettement audible (composante moyenne/haute fréquence marquée) se superposant aux battements S1/S2.",
-    "physionet_a0006_anormal.wav": "Enregistrement réel PhysioNet, base a (20,8 s, ~79 bpm, anormal) : battements graves S1/S2 avec variations d'amplitude et bruits additionnels de basse fréquence entre les cycles.",
-    "physionet_a0007_normal.wav": "Enregistrement réel PhysioNet, base a (35,7 s, ~61 bpm, normal) : rythme cardiaque régulier avec deux bruits S1/S2 (« boum-ta ») bien distincts et des silences propres entre les battements.",
-    "physionet_a0014_anormal.wav": "Enregistrement réel PhysioNet, base a (35,7 s, ~55 bpm, anormal) : rythme lent avec bruits cardiaques étouffés et souffle prolongé entre S1 et S2.",
-    "physionet_a0016_normal.wav": "Enregistrement réel PhysioNet, base a (30,8 s, ~61 bpm, normal) : battements S1/S2 réguliers et bien marqués, sans souffle pathologique audible.",
-    "physionet_a0025_normal.wav": "Enregistrement réel PhysioNet, base a (31,1 s, ~63 bpm, normal) : rythme calme et régulier, bruits graves S1/S2 nets avec très peu de bruit de fond.",
-    "physionet_b0002_normal.wav": "Enregistrement réel PhysioNet, base b (8,0 s, ~71 bpm, normal) : court extrait clinique au rythme régulier, bruits S1/S2 (« boum-ta ») clairs et bien séparés.",
-    "physionet_c0001_anormal.wav": "Enregistrement réel PhysioNet, base c (22,7 s, anormal) : battements rapides/irréguliers avec bruits graves marqués entre les cycles cardiaques.",
-    "physionet_d0001_normal.wav": "Enregistrement réel PhysioNet, base d (6,6 s, ~51 bpm, normal) : court extrait au rythme lent et régulier, bruits S1/S2 doux et distincts.",
+    "exemple_synthetique.wav": "signal synthétique de test (10,0 s) : battements simulés à environ 72 par minute, sans étiquette clinique.",
+    "physionet_a0001_anormal.wav": "enregistrement PhysioNet, base a (35,7 s).",
+    "physionet_a0002_anormal.wav": "enregistrement PhysioNet, base a (20,8 s).",
+    "physionet_a0006_anormal.wav": "enregistrement PhysioNet, base a (20,8 s).",
+    "physionet_a0007_normal.wav": "enregistrement PhysioNet, base a (35,7 s).",
+    "physionet_a0014_anormal.wav": "enregistrement PhysioNet, base a (35,7 s).",
+    "physionet_a0016_normal.wav": "enregistrement PhysioNet, base a (30,8 s).",
+    "physionet_a0025_normal.wav": "enregistrement PhysioNet, base a (31,1 s).",
+    "physionet_b0002_normal.wav": "enregistrement PhysioNet, base b (8,0 s).",
+    "physionet_c0001_anormal.wav": "enregistrement PhysioNet, base c (22,7 s).",
+    "physionet_d0001_normal.wav": "enregistrement PhysioNet, base d (6,6 s).",
 }
 
 
@@ -336,11 +336,10 @@ with onglet_audio:
 
         duree_s = len(x_brut) / fs
         if chemin_sel is not None and chemin_sel.name in DESCRIPTIONS_AUDIO:
-            st.caption(f"**Ce que l'on entend :** {DESCRIPTIONS_AUDIO[chemin_sel.name]}")
+            st.caption(f"**Fichier :** {DESCRIPTIONS_AUDIO[chemin_sel.name]}")
         else:
             st.caption(
-                f"**Ce que l'on entend :** enregistrement PCG ({duree_s:.1f} s, {fs} Hz). "
-                "Écoutez la régularité des deux bruits S1/S2 (« boum-ta ») et l'éventuelle présence d'un souffle."
+                f"**Fichier :** enregistrement PCG ({duree_s:.1f} s, {fs} Hz)."
             )
         if chemin_sel is not None and chemin_sel.name.startswith("physionet_"):
             _, ident, etiquette = chemin_sel.stem.split("_")
@@ -432,7 +431,7 @@ with onglet_audio:
         with col_g:
             st.markdown('<div class="pcg-section-title">Signal PCG filtré (20–400 Hz, 1 000 Hz)</div>', unsafe_allow_html=True)
             st.caption(
-                "Le filtre passe-bande 20–400 Hz isole les bruits cardiaques fondamentaux (S1/S2) et les souffles, "
+                "Le filtre passe-bande 20–400 Hz garde la bande où se trouvent les bruits du cœur, "
                 "tout en éliminant le bruit basse fréquence (< 20 Hz) et haute fréquence (> 400 Hz)."
             )
             pas_aff = max(1, len(x_filt) // 2000)
@@ -457,8 +456,8 @@ with onglet_audio:
         with col_spec:
             st.markdown('<div class="pcg-section-title">Spectre en fréquence (20–400 Hz)</div>', unsafe_allow_html=True)
             st.caption(
-                "Les bruits normaux S1/S2 concentrent leur énergie entre 20 et 150 Hz ; "
-                "un souffle ou bruit parasite ajoute de l'énergie au-delà de 150 Hz."
+                "Les bruits du cœur concentrent l'essentiel de leur énergie entre 20 et 150 Hz ; "
+                "le spectre montre la part d'énergie au-delà de 150 Hz."
             )
             freqs_w, psd_w = welch(x_filt, fs=FS, nperseg=min(512, len(x_filt)))
             masque_f = (freqs_w >= 20) & (freqs_w <= 400)
@@ -479,7 +478,7 @@ with onglet_audio:
         with col_env:
             st.markdown('<div class="pcg-section-title">Enveloppe des battements (10 premières s)</div>', unsafe_allow_html=True)
             st.caption(
-                "L'enveloppe lissée met en évidence la régularité des pics S1/S2 (« boum-ta ») "
+                "L'enveloppe lissée fait ressortir les pics d'énergie des battements "
                 "et l'éventuelle activité acoustique entre deux battements."
             )
             n_env = min(len(x_filt), 10 * FS)
@@ -547,7 +546,7 @@ with onglet_comp:
 
     st.subheader("Comparaison des techniques de compression")
     if FIG_COMP.exists():
-        st.image(str(FIG_COMP), caption="A. Compromis taille/précision en LODO. B. Combinaisons élagage (torch.nn.utils.prune) + quantification")
+        st.image(str(FIG_COMP), caption="A. Taille des poids et MAcc en LODO. B. Taille compressée (zlib). C. MACs par fenêtre.")
     st.markdown(
         """
 - `int8` uniforme : MAcc LODO de 0,636 (0,634 en `fp32`), 25,7 Ko avec les échelles. Pic d'activations de 1,7 Ko en théorie ; le code C actuel calcule en `float32` avec 12 000 octets de tampons.
@@ -671,7 +670,7 @@ with onglet_eval:
     with col_f2:
         if FIG_FAMILLES.exists():
             st.markdown('<div class="pcg-section-title">Comparaison entre familles d\'architectures</div>', unsafe_allow_html=True)
-            st.caption("15 modèles entraînés avec la même procédure. Aucun n'est significativement différent de TC-ResNet8 ; les convolutions 1D obtiennent les MAcc les plus élevés.")
+            st.caption("15 modèles entraînés avec la même procédure. Les convolutions 1D obtiennent les MAcc les plus élevés ; six bases ne suffisent pas pour départager les modèles.")
             st.image(str(FIG_FAMILLES), width="stretch")
 
 afficher_pied_de_page()

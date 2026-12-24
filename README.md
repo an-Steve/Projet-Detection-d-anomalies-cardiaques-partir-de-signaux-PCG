@@ -70,6 +70,7 @@ bash scripts/lancer_cout.sh                     # régénère coûts, tests, fig
 python -m pcg.compression --profil              # profilage élagage (torch.nn.utils.prune) + int8/mixte sans data/
 bash scripts/lancer_compression.sh              # évaluation LODO complète élagage + combinaisons + export C99
 python scripts/elagage_30_int8.py               # MAcc LODO de l'élagage 30 % + int8 (nécessite data/)
+python -m pcg.figure_compression                # figure 17 (à partir des CSV, sans data/)
 python -m pcg.deploiement                       # génère le code C99 autonome dans embarque/
 streamlit run app.py                            # interface web de démonstration (.wav -> fp32 / int8)
 python -m pcg.predire fichier.wav               # normal ou anormal pour un enregistrement
@@ -108,6 +109,7 @@ Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG/
 │   ├── distillation.py                  # Distillation TC-ResNet8 -> TC-ResNet4 / TC-ResNet6
 │   ├── optimisation.py                  # Quantification mixte 2-8 bits et décision anticipée
 │   ├── compression.py                   # Élagage L1/structuré (torch.nn.utils.prune) et combinaisons
+│   ├── figure_compression.py            # Figure 17 : synthèse de la compression
 │   ├── deploiement.py                   # Génération du code C99 autonome dans embarque/
 │   ├── litterature.py                   # Comparaison avec les scores publiés de la littérature
 │   └── variantes.py                     # Variantes d'entraînement (augmentation, adversaire)
@@ -121,7 +123,7 @@ Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG/
 ├── models/                              # Poids des modèles entraînés
 │   ├── meilleur_modele.pt               # Modèle TC-ResNet8 final livré (fp32)
 │   ├── tcresnet8_int8.pt                # Modèle TC-ResNet8 quantifié en int8
-│   └── comparaison/                     # Poids des entraînements LODO et stratifiés (117 fichiers .pt)
+│   └── comparaison/                     # Poids des entraînements LODO et stratifiés (84 fichiers .pt)
 │
 ├── exemples/                            # 11 fichiers .wav prêts à tester dans app.py / predire.py
 │   ├── exemple_synthetique.wav
@@ -142,8 +144,8 @@ Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG/
 │   ├── cout_modeles.csv, quantification*.csv, compression_*.csv, ...
 │   ├── distillation/                    # Résultats détaillés de la distillation
 │   ├── profondeur/                      # Résultats par profondeur et par famille (.csv)
-│   ├── predictions/                     # Probabilités par enregistrement (117 fichiers .csv)
-│   └── figures/                         # 22 figures PNG utilisées dans le README et le rapport
+│   ├── predictions/                     # Probabilités par enregistrement (84 fichiers .csv)
+│   └── figures/                         # 22 figures PNG utilisées dans le README et l'article
 │
 ├── article/                             # Article scientifique IEEE (LaTeX + PDF compilé)
 │   ├── main.tex
@@ -153,8 +155,6 @@ Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG/
 │   └── apercu/                          # Aperçus PNG des 12 pages (page_01.png .. page_12.png)
 │
 ├── docs/                                # Documents du projet
-│   ├── Optimisationdesmodèles-Projet.pdf
-│   ├── rapport.docx
 │   └── synthese_finale.md
 │
 └── tests/                               # Tests unitaires et de non-régression
@@ -191,7 +191,7 @@ Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG/
 | `results/` | résultats (`resultats.csv`, `profondeur/`, `distillation/`, `optimisation_*.csv`), figures et prédictions |
 | `models/` | modèle livré et poids des entraînements de comparaison |
 | `article/` | l'article scientifique (modèle IEEEtran, en français) : `main.tex`, `references.bib`, `figures/` |
-| `docs/rapport.docx` | rapport (version antérieure à l'article) : choix et raisons, résultats, coût de déploiement, comparaison avec la littérature |
+| `docs/synthese_finale.md` | synthèse des choix, des résultats et des limites |
 
 ## Ce qui a été fait
 
@@ -203,7 +203,7 @@ Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG/
 6. Comparaison avec trois autres réseaux (Rubin, Noman, Deng), entraînés exactement de la même façon.
 7. Coût et quantification : taille, FLOPs, mémoire, temps ; quantification int8 mesurée.
 8. Variantes (augmentation, entraînement adversaire) : aucune n'améliore le LODO, la référence est gardée.
-9. Profondeur et autres familles de modèles : le MAcc plafonne dès 6 couches ; aucun des 14 autres modèles n'est significativement meilleur ou moins bon que TC-ResNet8.
+9. Profondeur et autres familles de modèles : le MAcc plafonne dès 6 couches ; six bases ne suffisent pas pour départager statistiquement les 15 modèles.
 10. Distillation : TC-ResNet4 (4 041 paramètres) passe de 0,610 à 0,635, gain non significatif.
 11. Optimisation sans réentraînement : poids sur 3 bits en moyenne (10,7 Ko) sans perte moyenne mesurable, et décision après environ 5,6 fenêtres au lieu de 21 pour 0,009 de MAcc (borne haute, non déployable en flux).
 
@@ -241,7 +241,9 @@ Comparaison des réseaux (même procédure pour tous) :
 | Noman (CNN 2D) | 23 473 | 0,791 | 0,589 | 0,655 |
 | Rubin (CNN 2D), pas 3e-4 | 9 361 | 0,723 | 0,570 | 0,588 |
 
-En LODO, TC-ResNet8 gagne sur les 6 bases contre Deng et Noman (écart moyen +0,05) avec 4 à 5 fois moins de calcul. Après correction pour trois comparaisons, la différence n'est pas significative à 5 % (p = 0,09). Rubin (réentraîné avec un pas de 3e-4, car avec 1e-3 il s'effondrait) est le seul moins coûteux (0,21 M de MACs), mais il perd 0,07 de MAcc.
+En LODO, TC-ResNet8 gagne sur les 6 bases contre Deng et Noman (écart moyen +0,05) avec 4 à 5 fois moins de calcul. Le p corrigé est de 0,09, le minimum possible avec six bases : ce test ne peut pas atteindre 5 %, même avec 6 victoires sur 6. Rubin (réentraîné avec un pas de 3e-4, car avec 1e-3 il s'effondrait) est le seul moins coûteux (0,21 M de MACs), mais il perd 0,07 de MAcc.
+
+<sub>Rubin : scores des 33 exécutions au pas 3e-4 (`results/resultats.csv`), à relancer avec `python -m pcg.train --modele rubin --lr 3e-4` (poids non conservés).</sub>
 
 ![MAcc en LODO base par base](results/figures/2_lodo_par_base.png)
 
@@ -266,7 +268,7 @@ L'AUC reste au-dessus de 0,5 sur toutes les bases (0,600 au minimum). Le réseau
 
 ## Légèreté et coût : TC-ResNet8 face aux autres
 
-Réponse au retour de l'enseignant, détaillée dans `docs/rapport.docx` (sections 5 à 7). `bash scripts/lancer_cout.sh` régénère les mesures sans réentraîner.
+`bash scripts/lancer_cout.sh` régénère les mesures sans réentraîner.
 
 | Mesure | TC-ResNet8 | Deng | Noman | Rubin |
 |---|---|---|---|---|
@@ -332,7 +334,7 @@ Autres familles de modèles (classiques : 78 statistiques par fenêtre, sans ré
 
 ![Toutes les familles](results/figures/13_familles.png)
 
-Aucun modèle n'est significativement différent de TC-ResNet8 (14 comparaisons, plus petit p corrigé = 0,44). Le même réseau sans raccourcis résiduels fait autant (0,651), une régression logistique à 79 paramètres atteint 0,624, et le réseau récurrent (0,624) est 6 fois plus lent en lot de 1. L'intérêt de TC-ResNet8 est donc son profil de coût (activation maximale de 1,7 Ko, 41 ms par enregistrement), pas son score. La régression logistique et le SVM sont déterministes (6 exécutions) ; le SVM est entraîné sur 12 000 fenêtres tirées au hasard. Détails : `results/profondeur_resultats.csv`, `results/profondeur_cout.csv`.
+Avec 14 comparaisons et six bases, le plus petit p corrigé possible est de 0,44 : le test ne peut séparer aucun modèle de TC-ResNet8. Le même réseau sans raccourcis résiduels fait légèrement mieux (0,651), une régression logistique à 79 paramètres atteint 0,624, et le réseau récurrent (0,624) est 6 fois plus lent en lot de 1. TC-ResNet8 est nettement moins coûteux que Deng et Noman (4 à 5 fois moins de MACs, activation maximale de 1,7 Ko), mais ce n'est pas le plus économe des modèles testés : TC-ResNet6 (27 ms par enregistrement) et le CNN 1D sans raccourcis (28 ms) font aussi bien en moins de temps que lui (41 ms). TC-ResNet8 reste le modèle livré ; l'étude de profondeur indique qu'il peut encore être réduit, ce qui reste à confirmer sur une carte. La régression logistique et le SVM sont déterministes (6 exécutions) ; le SVM est entraîné sur 12 000 fenêtres tirées au hasard. Détails : `results/profondeur_resultats.csv`, `results/profondeur_cout.csv`.
 
 ## Distillation
 
@@ -448,7 +450,7 @@ Le prétraitement (5,05 ms de filtrage et 0,29 ms de MFCC par fenêtre) prend en
 ## Ce que l'on retient
 
 1. L'évaluation change beaucoup le score : 0,818 en plis aléatoires, 0,642 quand une base entière est laissée de côté. La somme MD5 confirme qu'aucun fichier n'est à la fois dans l'entraînement et dans le test.
-2. Parmi les 15 modèles entraînés de la même façon, aucun n'est significativement différent de TC-ResNet8. Le choix se fait donc sur le coût : 41 ms par enregistrement contre 177 ms pour le GRU, par exemple. Le CNN 1D sans raccourcis (0,651, 28 ms) et TC-ResNet6 (0,641, 27 ms) sont de bonnes alternatives, et une régression logistique à 79 paramètres atteint déjà 0,624.
+2. Parmi les 15 modèles entraînés de la même façon, les convolutions 1D d'au moins 6 couches obtiennent les meilleurs MAcc, mais six bases ne suffisent pas pour les départager. Le CNN 1D sans raccourcis (0,651, 28 ms) et TC-ResNet6 (0,641, 27 ms) montrent que TC-ResNet8 (0,642, 41 ms) peut encore être réduit, et une régression logistique à 79 paramètres atteint déjà 0,624.
 3. La normalisation par enregistrement apporte +0,17 de MAcc en LODO (0,454 à 0,626, sur un réseau plus étroit). Elle ne supprime pas toute trace de la base d'origine, qu'un classifieur retrouve encore avec une exactitude équilibrée de 0,57.
 
 ## Limites
@@ -547,7 +549,7 @@ Côté taille, le résultat est bon : TC-ResNet8 en `int8` tient dans 25,7 Ko sa
 Côté précision, le MAcc est de 0,642 en LODO. C'est plus que l'algorithme de référence du challenge (0,59), mais loin des 0,818 obtenus en plis aléatoires, et trop peu pour un usage clinique autonome. Prendre un réseau plus gros ou d'une autre famille n'a pas aidé. Il faudrait plutôt réduire l'écart entre les bases, choisir le seuil sur des données de validation et réentraîner avec une normalisation causale pour un usage en flux.
 
 ## Livrables
-Article scientifique IEEE (`article/main.tex`), rapport (`docs/rapport.docx`), code source, présentation orale avec démonstration.
+Article scientifique IEEE (`article/main.tex`), code source, présentation orale avec démonstration.
 
 ## Articles
 Voici l'article du projet : [`article/IEEE_Article_PCG_Rania_Steve_Adrien.pdf`](article/IEEE_Article_PCG_Rania_Steve_Adrien.pdf) (dernière mise à jour : 24 décembre 2026).

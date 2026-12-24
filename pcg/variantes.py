@@ -1,4 +1,4 @@
-"""Deux variantes d'entraînement testées pour améliorer le LODO, désactivées par défaut (voir README, « Essayer d'améliorer le LODO »).
+"""Deux variantes d'entraînement testées pour améliorer le LODO, désactivées par défaut (voir l'article).
 
 Aucune n'a amélioré le résultat de référence : le modèle livré n'en utilise pas.
   - augmenter : perturbe les MFCC pendant l'entraînement (option --augmenter).

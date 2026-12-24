@@ -1,6 +1,6 @@
 # Synthèse du projet : TC-ResNet8 sur des sons cardiaques
 
-Ce document résume les choix, les résultats et les limites. Les détails sont dans l'article ([`article/main.tex`](../article/main.tex)). Le rapport ([`docs/rapport.docx`](rapport.docx)) est une version antérieure.
+Ce document résume les choix, les résultats et les limites. Les détails sont dans l'article ([`article/main.tex`](../article/main.tex)).
 
 ## 1. Choix du modèle et compression
 
@@ -53,7 +53,7 @@ L'AUC reste au-dessus de 0,5 partout, donc le réseau sépare en partie les deux
 
 Un enregistrement prend 41 ms sur PC, dont environ 10 ms de prétraitement (5,05 ms de filtrage pour 20 s de signal, 0,29 ms de MFCC par fenêtre). Le fichier [`models/tcresnet8_int8.pt`](../models/tcresnet8_int8.pt) pèse 34,5 Ko.
 
-Aucun des 14 autres modèles n'est significativement différent de TC-ResNet8. Le CNN 1D sans raccourcis (0,651, 28 ms), TC-ResNet6 (0,641, 27 ms) et la régression logistique (0,624, 79 paramètres) sont proches pour un coût plus faible. Le GRU (0,624) est près de six fois plus lent avec un lot de 1.
+Six bases ne suffisent pas pour départager statistiquement les 15 modèles. Le CNN 1D sans raccourcis (0,651, 28 ms), TC-ResNet6 (0,641, 27 ms) et la régression logistique (0,624, 79 paramètres) sont proches pour un coût plus faible. Le GRU (0,624) est près de six fois plus lent avec un lot de 1.
 
 ## 4. Code C et démonstration
 
