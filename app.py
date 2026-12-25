@@ -311,7 +311,7 @@ with st.sidebar:
     utiliser_norm = st.checkbox(
         "Normalisation MFCC par enregistrement",
         value=True,
-        help="Centre et réduit les MFCC sur l'enregistrement (+0,17 de MAcc en LODO dans l'ablation). Décochez pour observer l'effet sans normalisation.",
+        help="Centre et réduit les MFCC sur l'enregistrement (+0,195 de MAcc en LODO dans l'ablation). Décochez pour observer l'effet sans normalisation.",
     )
     with st.container(border=True):
         st.markdown(
@@ -617,7 +617,7 @@ with onglet_eval:
         """
         <div class="pcg-info-box">
             <strong>Évaluation entre bases (LODO) :</strong>
-            validation <i>leave-one-database-out</i> sur les 6 bases PhysioNet (<code>a</code> à <code>f</code>, 3 240 enregistrements) : entraînement sur 4 bases, arrêt anticipé sur une 5<sup>e</sup>, test sur la 6<sup>e</sup> (<b>0,642</b> de MAcc LODO ; la normalisation par enregistrement apporte <b>+0,17</b> dans l'ablation) et comparatif de 15 modèles.
+            validation <i>leave-one-database-out</i> sur les 6 bases PhysioNet (<code>a</code> à <code>f</code>, 3 240 enregistrements) : entraînement sur 4 bases, arrêt anticipé sur une 5<sup>e</sup>, test sur la 6<sup>e</sup> (<b>0,634</b> de MAcc LODO ; la normalisation par enregistrement apporte <b>+0,195</b> dans l'ablation) et comparatif de 15 modèles.
         </div>
         """,
         unsafe_allow_html=True,

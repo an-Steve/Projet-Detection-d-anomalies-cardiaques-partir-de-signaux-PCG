@@ -6,13 +6,13 @@ Ce document résume les choix, les résultats et les limites. Les détails sont 
 
 TC-ResNet8 prend les 13 MFCC comme canaux d'entrée et applique des convolutions sur le temps seulement. Il compte 25 056 paramètres et demande 0,43 M de MACs par fenêtre de 2,5 s. Son pic d'activations est de 1,7 Ko en `int8`, contre 8,6 à 16,2 Ko pour les trois réseaux de comparaison. Une moyenne sur le temps évite de segmenter les bruits S1 et S2.
 
-Résultats en LODO sur 18 exécutions. Les deux premières lignes sont comparées à la première série d'entraînements (0,642), les autres à la seconde (0,634).
+Résultats en LODO sur 18 exécutions. Les écarts sont calculés par rapport à la seconde série d'entraînements (0,634). Par rapport à la première (0,642), les deux premières lignes donneraient -0,001 et -0,007.
 
 | Stratégie | Configuration | Taille poids | Calcul / Fenêtres | MAcc | Δ MAcc |
 |---|---|---|---|---|---|
-| Réduction de profondeur | TC-ResNet6 (2 blocs) | 10,5 Ko (`int8`) | 0,29 M MACs (-33 %) | 0,641 | -0,001 |
-| Distillation | TC-ResNet4 distillé | 3,9 Ko (`int8`) | 0,16 M MACs (-63 %) | 0,635 | -0,007 |
-| PTQ uniforme `int8` | Poids + activations `int8` | 25,7 Ko (34,5 Ko total) | 0,43 M MACs | 0,636 | +0,002 |
+| Réduction de profondeur | TC-ResNet6 (2 blocs) | 10,5 Ko (`int8`) | 0,29 M MACs (-33 %) | 0,641 | +0,006 |
+| Distillation | TC-ResNet4 distillé | 3,9 Ko (`int8`) | 0,16 M MACs (-63 %) | 0,635 | +0,001 |
+| PTQ uniforme `int8` | Poids + activations `int8` | 25,7 Ko | 0,43 M MACs | 0,636 | +0,002 |
 | PTQ mixte (2 à 8 bits) | Budget 11 Ko (3,0 bits moy.) | 10,7 Ko (-58 %) | 0,43 M MACs | 0,632 | -0,002 |
 | Élagage 30 % + `int8` | Poids les plus faibles à zéro | 21,7 Ko (zlib) | 0,43 M MACs | 0,641 | +0,006 |
 | Élagage 50 % + `int8` | Poids les plus faibles à zéro | 17,9 Ko (zlib) | 0,43 M MACs | 0,611 | -0,023 |
@@ -34,7 +34,7 @@ La décision anticipée se combine bien avec l'`int8` (0,628 avec 6,8 fenêtres 
 
 ## 2. Résultats par base
 
-En plis aléatoires, le MAcc est de 0,818, mais un même patient peut être dans l'entraînement et dans le test. En LODO, il est de 0,642 ± 0,089, contre 0,59 pour l'algorithme de référence du challenge. Le tableau porte sur la seconde série (0,634), dont les probabilités ont été sauvegardées.
+En plis aléatoires, le MAcc est de 0,818, mais un même patient peut être dans l'entraînement et dans le test. En LODO, il est de 0,634, contre 0,59 pour l'algorithme de référence du challenge. Une première série, dont les poids n'ont pas été conservés, donnait 0,642 ± 0,089 ; elle sert à comparer les réseaux. Le tableau porte sur la seconde série.
 
 | Base | Enreg. | % anorm. | MAcc [IC 95 %] | Se | Sp | AUC | VP / FN / VN / FP |
 |---|---|---|---|---|---|---|---|
@@ -49,9 +49,11 @@ Les erreurs changent de sens selon la base. Sur `a`, les probabilités sont trop
 
 L'AUC reste au-dessus de 0,5 partout, donc le réseau sépare en partie les deux classes, avec des scores décalés d'une base à l'autre. Ce décalage n'explique pas tout : l'AUC moyenne passe de 0,913 en plis aléatoires à 0,708 en LODO.
 
+Choisir le seuil sur la base de validation ne change pas ce constat : +0,009 ± 0,007 de MAcc (`results/seuil_validation.csv`).
+
 ## 3. Coût
 
-Un enregistrement prend 41 ms sur PC, dont environ 10 ms de prétraitement (5,05 ms de filtrage pour 20 s de signal, 0,29 ms de MFCC par fenêtre). Le fichier [`models/tcresnet8_int8.pt`](../models/tcresnet8_int8.pt) pèse 34,5 Ko.
+Un enregistrement prend 41 ms sur PC, dont environ 10 ms de prétraitement (5,05 ms de filtrage pour 20 s de signal, 0,29 ms de MFCC par fenêtre). Le fichier [`models/tcresnet8_int8.pt`](../models/tcresnet8_int8.pt) pèse 34,5 Ko, dont 25,8 Ko de données et 8,7 Ko ajoutés par le format PyTorch.
 
 Six bases ne suffisent pas pour départager statistiquement les 15 modèles. Le CNN 1D sans raccourcis (0,651, 28 ms), TC-ResNet6 (0,641, 27 ms) et la régression logistique (0,624, 79 paramètres) sont proches pour un coût plus faible, mais aucun ne fait nettement mieux que TC-ResNet8 (0,642, 41 ms), que nous gardons comme modèle principal. Le GRU (0,624) est près de six fois plus lent avec un lot de 1.
 
@@ -74,6 +76,7 @@ Six bases ne suffisent pas pour départager statistiquement les 15 modèles. Le 
 - Les temps sont ceux d'un PC et varient d'environ 30 %. La quantification est simulée.
 - Le filtre et la normalisation utilisent tout l'enregistrement, donc le modèle ne fonctionne pas en flux.
 - Il n'y a pas d'identifiant patient, et l'étiquette porte sur l'enregistrement entier.
-- Deux entraînements identiques sur GPU diffèrent d'environ 0,03 de MAcc.
+- L'entraînement sur GPU n'est pas déterministe : les deux séries diffèrent de 0,008 en moyenne, mais une même exécution change de 0,046 en moyenne et de 0,135 au plus.
+- La base a (71 % d'anormaux) sert de validation pour cinq bases de test sur six ; ce choix n'a pas été varié.
 
 La suite est d'écrire le prétraitement en C, de mesurer la latence, l'énergie et la RAM sur une carte, puis de réentraîner le réseau après élagage et avec une normalisation causale.

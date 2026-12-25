@@ -4,7 +4,7 @@ Usage : python -m pcg.deploiement
 
 Génère dans embarque/ :
   - tcresnet8_int8.h   : poids int8 (const, Flash), échelles/biais float32 et statistiques mu/sd
-  - tcresnet8_infer.c  : inférence C99 pure sans malloc (tampons statiques, ~1,7 Ko en int8 / ~9 Ko en float32)
+  - tcresnet8_infer.c  : inférence C99 pure sans malloc (4 tampons statiques float32 de 750 valeurs = 12 000 octets de RAM)
   - main_test.c        : test de parité numérique avec un vecteur d'entrée et le logit attendu sous PyTorch
   - README.md          : empreinte mémoire exacte et instructions de compilation PC / ARM Cortex-M / ESP32
 

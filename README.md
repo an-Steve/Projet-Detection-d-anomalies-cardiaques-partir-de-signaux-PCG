@@ -60,7 +60,7 @@ MAcc = (sensibilité + spécificité) / 2, la métrique officielle du challenge 
 ## Utilisation
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt                 # versions testées avec Python 3.12
 python -m pcg.mfcc                              # calcule les MFCC (une seule fois)
 python -m pcg.train --pli lodo_b                # entraîne et teste sur un pli
 python -m pcg.train --modele deng --pli lodo_b  # autre réseau (voir pcg/modele.py : rubin, noman, deng, tcresnet4..12, mlp, cnn1d, gru, transformeur)
@@ -70,6 +70,7 @@ bash scripts/lancer_cout.sh                     # régénère coûts, tests, fig
 python -m pcg.compression --profil              # profilage élagage (torch.nn.utils.prune) + int8/mixte sans data/
 bash scripts/lancer_compression.sh              # évaluation LODO complète élagage + combinaisons + export C99
 python scripts/elagage_30_int8.py               # MAcc LODO de l'élagage 30 % + int8 (nécessite data/)
+python -m pcg.seuil                             # seuil choisi sur la validation, LODO (nécessite data/)
 python -m pcg.figure_compression                # figure 17 (à partir des CSV, sans data/)
 python -m pcg.deploiement                       # génère le code C99 autonome dans embarque/
 streamlit run app.py                            # interface web de démonstration (.wav -> fp32 / int8)
@@ -110,6 +111,7 @@ Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG/
 │   ├── classiques.py                    # Régression logistique, SVM et forêt aléatoire
 │   ├── distillation.py                  # Distillation TC-ResNet8 -> TC-ResNet4 / TC-ResNet6
 │   ├── optimisation.py                  # Quantification mixte 2-8 bits et décision anticipée
+│   ├── seuil.py                         # Seuil de décision choisi sur la validation
 │   ├── compression.py                   # Élagage L1/structuré (torch.nn.utils.prune) et combinaisons
 │   ├── figure_compression.py            # Figure 17 : synthèse de la compression
 │   ├── deploiement.py                   # Génération du code C99 autonome dans embarque/
@@ -185,6 +187,7 @@ Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG/
 | `pcg/classiques.py` | régression logistique, SVM et forêt aléatoire sur les mêmes fenêtres, en LODO |
 | `pcg/distillation.py` | distillation de TC-ResNet8 vers TC-ResNet4 et TC-ResNet6 (figure 14) |
 | `pcg/optimisation.py` | quantification mixte des poids et décision anticipée, sans réentraînement (figures 15 et 16) |
+| `pcg/seuil.py` | seuil de décision choisi sur la validation, sans réentraînement (`results/seuil_validation.csv`) |
 | `pcg/compression.py` | élagage (`torch.nn.utils.prune` L1 global et structuré) et combinaisons (élagage + int8/mixte + décision anticipée) |
 | `pcg/deploiement.py` | export C99 autonome sans `malloc` (`embarque/tcresnet8_int8.h`, `tcresnet8_infer.c`, `main_test.c`) |
 | `embarque/` | code C99 généré (pas encore testé sur une carte) |
@@ -203,9 +206,9 @@ Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG/
 
 1. Données : 3 240 enregistrements uniques (aucun doublon dans l'entraînement ; le dossier `validation/` est ignoré). Déséquilibre corrigé par des poids dans la perte, sans rééchantillonnage (voir ci-dessous).
 2. Prétraitement : 1 000 Hz, filtre 20-400 Hz, fenêtres de 2,5 s, 13 MFCC. Les fenêtres de 3 s et 5 s ne font pas mieux et coûtent plus cher.
-3. Normalisation par enregistrement des MFCC : c'est ce qui améliore le plus le résultat entre bases (ablation sur un réseau plus étroit de 16 169 paramètres : 0,454 sans, 0,626 avec).
+3. Normalisation par enregistrement des MFCC : c'est ce qui améliore le plus le résultat entre bases (ablation sur un réseau plus étroit de 16 169 paramètres : 0,442 sans, 0,637 avec).
 4. Modèle : TC-ResNet8, des convolutions 1D conçues pour l'audio embarqué (25 056 paramètres, 0,43 M MACs).
-5. Entraînement : entropie croisée pondérée, arrêt anticipé sur une base entière de validation.
+5. Entraînement : entropie croisée pondérée, arrêt anticipé sur une base entière de validation (la base a, ou la base b quand a est testée).
 6. Comparaison avec trois autres réseaux (Rubin, Noman, Deng), entraînés avec la même procédure (seul le pas d'apprentissage de Rubin diffère : 3e-4).
 7. Coût et quantification : taille, FLOPs, mémoire, temps ; quantification int8 mesurée.
 8. Variantes (augmentation, entraînement adversaire) : aucune n'améliore le LODO, la référence est gardée.
@@ -232,9 +235,10 @@ Moyenne sur 3 graines, calcul par enregistrement.
 | Découpage | MAcc | Sensibilité | Spécificité | AUC |
 |---|---|---|---|---|
 | Plis aléatoires (5 plis) | 0,818 | 0,779 | 0,856 | 0,913 |
-| Une base entière en test (LODO) | 0,642 | 0,687 | 0,597 | 0,709 |
+| Une base entière en test (LODO), première série | 0,642 | 0,687 | 0,597 | 0,709 |
+| Une base entière en test (LODO), seconde série | **0,634** | 0,701 | 0,568 | 0,708 |
 
-Le score en plis aléatoires est optimiste : sans identifiant patient, un même patient peut être dans le train et le test. Le LODO est la mesure de référence. Le modèle de départ y était au hasard (0,506) ; la normalisation par enregistrement le fait passer à 0,642. L'algorithme des organisateurs obtient 0,59.
+Le score en plis aléatoires est optimiste : sans identifiant patient, un même patient peut être dans le train et le test. Le LODO est la mesure de référence. Les poids de la première série n'ont pas été conservés ; le score retenu est donc celui de la seconde, 0,634, dont les poids sont dans `models/comparaison/`. La première série sert à comparer les réseaux entre eux. Le modèle de départ était au hasard (0,506) et l'algorithme des organisateurs obtient 0,59.
 
 ![MAcc des quatre réseaux dans les deux protocoles](results/figures/1_protocoles.png)
 
@@ -247,7 +251,7 @@ Comparaison des réseaux (même procédure pour tous) :
 | Noman (CNN 2D) | 23 473 | 0,791 | 0,589 | 0,655 |
 | Rubin (CNN 2D), pas 3e-4 | 9 361 | 0,723 | 0,570 | 0,588 |
 
-En LODO, TC-ResNet8 gagne sur les 6 bases contre Deng et Noman (écart moyen +0,05) avec 4 à 5 fois moins de calcul. Le p corrigé est de 0,09, le minimum possible avec six bases : ce test ne peut pas atteindre 5 %, même avec 6 victoires sur 6. Rubin (réentraîné avec un pas de 3e-4, car avec 1e-3 il s'effondrait) est le seul moins coûteux (0,21 M de MACs), mais il perd 0,07 de MAcc.
+Rubin, Noman et Deng sont nos versions simplifiées, sans réglage (sauf le pas de Rubin) : leurs scores ne sont pas ceux des articles d'origine. En LODO, TC-ResNet8 gagne sur les 6 bases contre Deng et Noman (écart moyen +0,05) avec 4 à 5 fois moins de calcul. Le p corrigé est de 0,09, le minimum possible avec six bases : ce test ne peut pas atteindre 5 %, même avec 6 victoires sur 6. Rubin (réentraîné avec un pas de 3e-4, car avec 1e-3 il s'effondrait) est le seul moins coûteux (0,21 M de MACs), mais il perd 0,07 de MAcc.
 
 <sub>Rubin : scores des 33 exécutions au pas 3e-4 (`results/resultats.csv`), à relancer avec `python -m pcg.train --modele rubin --lr 3e-4` (poids non conservés).</sub>
 
@@ -255,7 +259,7 @@ En LODO, TC-ResNet8 gagne sur les 6 bases contre Deng et Noman (écart moyen +0,
 
 ### Généralisation inter-bases et analyse des erreurs
 
-Sur les 18 modèles réentraînés pour sauvegarder les probabilités par enregistrement (`results/metriques_lodo.csv`, MAcc moyen 0,634 contre 0,642 sur les exécutions initiales, dans la variabilité GPU de ~0,03), les erreurs ne vont pas dans le même sens selon la base :
+Sur les 18 modèles réentraînés pour sauvegarder les probabilités par enregistrement (`results/metriques_lodo.csv`, MAcc moyen 0,634 contre 0,642 sur les exécutions initiales, soit 0,008 d'écart entre les deux moyennes ; une même exécution change de 0,046 en moyenne d'une série à l'autre), les erreurs ne vont pas dans le même sens selon la base :
 
 | Base | Enreg. | % anorm. | MAcc [IC 95 %] | Se | Sp | AUC | VP / FN / VN / FP |
 |---|---|---|---|---|---|---|---|
@@ -271,6 +275,8 @@ Sur les 18 modèles réentraînés pour sauvegarder les probabilités par enregi
 - Base `e` : elle contient 66 % des enregistrements, dont 8,5 % d'anormaux, et produit 69 % des faux positifs (710,7 sur 1 030,3).
 
 L'AUC reste au-dessus de 0,5 sur toutes les bases (0,600 au minimum). Le réseau sépare donc en partie les deux classes, mais ses scores sont décalés d'une base à l'autre. Ce décalage n'explique pas tout : l'AUC baisse aussi par rapport aux plis aléatoires (0,708 contre 0,913).
+
+Seuil choisi sur la validation (`python -m pcg.seuil`) : pour chaque modèle, on prend le seuil qui donne le meilleur MAcc sur sa base de validation. Le MAcc passe de 0,634 à 0,644 (+0,009 ± 0,007, erreur standard) : le gain n'est pas établi, et une seule exécution en apporte plus de la moitié. Avec le meilleur seuil possible sur le test, inutilisable en pratique, on aurait 0,692. Le seuil de 0,5 est gardé.
 
 ## Légèreté et coût : TC-ResNet8 face aux autres
 
@@ -298,9 +304,9 @@ Quantification int8 (`pcg/quantification.py`, sur les 18 modèles LODO) :
 | Poids int8 | 0,635 | +0,001 ± 0,002 |
 | Poids + activations int8 | 0,636 | +0,002 ± 0,003 |
 
-Aucune perte mesurable. Le fichier int8 réel (`models/tcresnet8_int8.pt`) fait 34,5 Ko : 24,5 Ko de poids plus les échelles, les biais et la normalisation en float32. La quantification est simulée (pas de noyaux entiers) : elle donne la perte de précision, pas la latence sur carte.
+Aucune perte mesurable. Le fichier int8 réel (`models/tcresnet8_int8.pt`) fait 34,5 Ko : 25,8 Ko de données (24 645 octets de poids, 1 648 d'échelles et de biais, 104 de normalisation) et 8,7 Ko ajoutés par le format PyTorch. La quantification est simulée (pas de noyaux entiers) : elle donne la perte de précision, pas la latence sur carte.
 
-Littérature : huit articles comparés selon leur protocole d'évaluation, dont Ji 2024 et Hassanuzzaman 2025 (Deng exclu : texte inaccessible). Même protocole que Clifford et al. : LODO 0,642 contre 0,59. Environ 25 K paramètres contre 12,4 M pour le CNN de Rubin sur la même entrée. Détails : `results/litterature.csv`.
+Littérature : huit articles comparés selon leur protocole d'évaluation, dont Ji 2024 et Hassanuzzaman 2025 (Deng exclu : texte inaccessible). Même protocole que Clifford et al. : LODO 0,634 contre 0,59 (la figure utilise la première série, 0,642). Environ 25 K paramètres contre 12,4 M pour le CNN de Rubin sur la même entrée. Détails : `results/litterature.csv`.
 
 ![Scores publiés selon le protocole](results/figures/9_litterature.png)
 
@@ -437,9 +443,9 @@ Détails : `results/compression_resume.csv`, `results/compression_combinee.csv` 
 
 | Stratégie | Configuration | Taille poids | Calcul / Fenêtres | MAcc | Δ MAcc |
 |---|---|---|---|---|---|
-| Réduction de profondeur | TC-ResNet6 (2 blocs) | 10,5 Ko (int8) | 0,29 M MACs (-33 %) | 0,641 | -0,001 |
-| Distillation | TC-ResNet4 distillé | 3,9 Ko (int8) | 0,16 M MACs (-63 %) | 0,635 | -0,007 |
-| PTQ uniforme int8 | Poids + activations int8 | 25,7 Ko (34,5 Ko total) | 0,43 M MACs | 0,636 | +0,002 |
+| Réduction de profondeur | TC-ResNet6 (2 blocs) | 10,5 Ko (int8) | 0,29 M MACs (-33 %) | 0,641 | +0,006 |
+| Distillation | TC-ResNet4 distillé | 3,9 Ko (int8) | 0,16 M MACs (-63 %) | 0,635 | +0,001 |
+| PTQ uniforme int8 | Poids + activations int8 | 25,7 Ko | 0,43 M MACs | 0,636 | +0,002 |
 | PTQ mixte (2-8 bits) | Budget 11 Ko (3,0 bits moy.) | 10,7 Ko (-58 %) | 0,43 M MACs | 0,632 | -0,002 |
 | Élagage 30 % + int8 | Poids les plus faibles à zéro | 21,7 Ko (zlib) | 0,43 M MACs | 0,641 | +0,006 |
 | Élagage 50 % + int8 | Poids les plus faibles à zéro | 17,9 Ko (zlib) | 0,43 M MACs | 0,611 | -0,023 |
@@ -449,15 +455,15 @@ Détails : `results/compression_resume.csv`, `results/compression_combinee.csv` 
 | int8 + décision anticipée | Normalisation complète | 25,7 Ko | 6,8 fen./enreg. (-67 %) | 0,628 | -0,007 |
 | Mixte + décision anticipée | Budget 11 Ko, norm. complète | 10,7 Ko | 2,6 fen./enreg. (-87 %) | 0,604 | -0,030 |
 
-*Tailles : 24,5 Ko correspond aux seuls poids int8 (`cout_modeles.csv`), 25,7 Ko inclut les échelles et biais float32 par canal (`optimisation_quantification.csv`), et 34,5 Ko est la taille totale du fichier `models/tcresnet8_int8.pt`. Les tailles « zlib » sont celles des poids, échelles et biais compressés ; le modèle int8 non élagué fait alors 24,8 Ko.*
+*Écarts calculés par rapport à la seconde série (0,634) ; par rapport à la première (0,642), les deux premières lignes donneraient -0,001 et -0,007. Tailles : 24,5 Ko compte un octet par paramètre, biais compris (`cout_modeles.csv`), 25,7 Ko inclut les échelles et biais float32 par canal (`optimisation_quantification.csv`), et 34,5 Ko est la taille totale du fichier `models/tcresnet8_int8.pt`. Les tailles « zlib » sont celles des poids, échelles et biais compressés ; le modèle int8 non élagué fait alors 24,8 Ko.*
 
 Le prétraitement (5,05 ms de filtrage et 0,29 ms de MFCC par fenêtre) prend environ 10 ms par enregistrement sur PC. Compresser le réseau ne réduit pas cette part.
 
 ## Ce que l'on retient
 
-1. L'évaluation change beaucoup le score : 0,818 en plis aléatoires, 0,642 quand une base entière est laissée de côté. La somme MD5 confirme qu'aucun fichier n'est à la fois dans l'entraînement et dans le test.
+1. L'évaluation change beaucoup le score : 0,818 en plis aléatoires, 0,634 quand une base entière est laissée de côté. La somme MD5 confirme qu'aucun fichier n'est à la fois dans l'entraînement et dans le test.
 2. Parmi les 15 modèles entraînés de la même façon, les convolutions 1D d'au moins 6 couches obtiennent les meilleurs MAcc, mais six bases ne suffisent pas pour les départager. TC-ResNet8 (0,642, 41 ms) reste le modèle principal. En comparaison, le CNN 1D sans raccourcis obtient 0,651 (28 ms), TC-ResNet6 0,641 (27 ms) et une régression logistique à 79 paramètres 0,624.
-3. La normalisation par enregistrement apporte +0,17 de MAcc en LODO (0,454 à 0,626, sur un réseau plus étroit), et +0,19 quand on refait l'ablation (0,442 à 0,637, voir `docs/ablation.md`). Elle ne supprime pas toute trace de la base d'origine, qu'un classifieur retrouve encore avec une exactitude équilibrée de 0,57.
+3. La normalisation par enregistrement apporte +0,195 de MAcc en LODO (0,442 à 0,637, sur un réseau plus étroit). Les premiers essais, dont les fichiers sont perdus, donnaient +0,17 (voir `docs/ablation.md`). Elle ne supprime pas toute trace de la base d'origine, qu'un classifieur retrouve encore avec une exactitude équilibrée de 0,58.
 
 ## Limites
 
@@ -552,13 +558,13 @@ Le but était de classer des enregistrements PCG en normal ou anormal avec un mo
 
 Côté taille, le résultat est bon : TC-ResNet8 en `int8` tient dans 25,7 Ko sans perte de précision mesurable. En comparaison, TC-ResNet6 obtient 0,641 avec 10,5 Ko. Le code C99 est généré, mais il calcule encore en `float32` et n'a pas été testé sur une carte. Le prétraitement reste à écrire en C.
 
-Côté précision, le MAcc est de 0,642 en LODO. C'est plus que l'algorithme de référence du challenge (0,59), mais loin des 0,818 obtenus en plis aléatoires, et trop peu pour un usage clinique autonome. Prendre un réseau plus gros ou d'une autre famille n'a pas aidé. Il faudrait plutôt réduire l'écart entre les bases, choisir le seuil sur des données de validation et réentraîner avec une normalisation causale pour un usage en flux.
+Côté précision, le MAcc est de 0,634 en LODO. C'est plus que l'algorithme de référence du challenge (0,59), mais loin des 0,818 obtenus en plis aléatoires, et trop peu pour un usage clinique autonome. Prendre un réseau plus gros ou d'une autre famille n'a pas aidé. Choisir le seuil sur la validation non plus. Il faudrait plutôt réduire l'écart entre les bases et réentraîner avec une normalisation causale pour un usage en flux.
 
 ## Livrables
 Article scientifique IEEE (`article/main.tex`), code source, présentation orale avec démonstration.
 
 ## Articles
-Voici l'article du projet : [`article/IEEE_Article_PCG_Rania_Steve_Adrien.pdf`](article/IEEE_Article_PCG_Rania_Steve_Adrien.pdf) (dernière mise à jour : 24 décembre 2026).
+Voici l'article du projet : [`article/IEEE_Article_PCG_Rania_Steve_Adrien.pdf`](article/IEEE_Article_PCG_Rania_Steve_Adrien.pdf) (dernière mise à jour : 25 décembre 2026).
 
 Sources LaTeX : [`article/main.tex`](article/main.tex) et [`article/references.bib`](article/references.bib) (25 références).
 

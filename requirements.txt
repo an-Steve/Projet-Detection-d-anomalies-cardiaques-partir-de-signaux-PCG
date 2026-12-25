@@ -1,9 +1,10 @@
-numpy
-scipy
-pandas
-scikit-learn
-torch
-pytest
-matplotlib
-streamlit>=1.64
-altair
+# Versions testées avec Python 3.12
+numpy==2.4.3
+scipy==1.17.1
+pandas==3.0.1
+scikit-learn==1.8.0
+torch==2.11.0
+pytest==9.1.1
+matplotlib==3.10.8
+streamlit==1.64.0
+altair==6.3.0

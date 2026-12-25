@@ -13,6 +13,11 @@ from pcg.train import macc, metriques, normaliser_enregistrements, probas
 
 Y = np.array([1, 1, -1, -1, -1, -1])
 
+# les données PhysioNet ne sont pas dans le dépôt : les tests qui en ont besoin sont ignorés si elles manquent
+sans_base = pytest.mark.skipif(BASE is None, reason="données PhysioNet absentes de data/")
+sans_mfcc = pytest.mark.skipif(BASE is None or not (dossier() / "features.npy").exists(),
+                               reason="données PhysioNet ou MFCC absents de data/")
+
 
 def test_macc():
     assert macc(Y, np.full(6, -1))[0] == 0.5                                # tout "normal" -> 0,5
@@ -69,6 +74,7 @@ def test_variantes_d_entrainement(monkeypatch):
     assert torch.allclose(x.grad, torch.full((3,), -1.0))
 
 
+@sans_base
 def test_plis():
     df = lire()
     for nom, p in plis(df).items():
@@ -102,6 +108,7 @@ def test_normalisation_par_enregistrement():
         assert np.allclose(sortie[idx].std(axis=(0, 2)), 1, atol=1e-3)
 
 
+@sans_mfcc
 def test_sauvegarde_et_prediction(tmp_path, monkeypatch):
     """Les poids se rechargent à l'identique, et pcg.predire (à partir du .wav) redonne le calcul de l'entraînement."""
     from pcg import predire, train
@@ -207,13 +214,23 @@ def test_elagage_et_combinaison():
     assert macs_actifs(m_st) < 429630
 
 
-def test_export_embarque():
-    from pcg.deploiement import EMBARQUE, exporter_c99
-    info = exporter_c99()
-    assert info["octets_poids"] == 24645
-    assert (EMBARQUE / "tcresnet8_int8.h").exists()
-    assert (EMBARQUE / "tcresnet8_infer.c").exists()
-    assert (EMBARQUE / "main_test.c").exists()
+def test_export_embarque(tmp_path, monkeypatch):
+    """L'export est écrit dans un dossier temporaire et redonne le code C du dépôt."""
+    from pcg import deploiement
+    depot = deploiement.EMBARQUE
+    monkeypatch.setattr(deploiement, "EMBARQUE", tmp_path / "embarque")
+    monkeypatch.setattr(deploiement, "MODELES", tmp_path)  # export ONNX éventuel
+    assert deploiement.exporter_c99()["octets_poids"] == 24645
+    for nom in ("tcresnet8_int8.h", "tcresnet8_infer.c"):
+        assert (tmp_path / "embarque" / nom).read_text(encoding="utf-8") == (depot / nom).read_text(encoding="utf-8"), nom
+    assert (tmp_path / "embarque" / "main_test.c").exists()
+
+
+def test_seuil_validation():
+    from pcg.seuil import meilleur_seuil
+    y = np.array([-1, -1, 1, 1])
+    assert np.isclose(meilleur_seuil(y, np.array([0.1, 0.2, 0.3, 0.4])), 0.25)  # sépare parfaitement les deux classes
+    assert meilleur_seuil(y, np.array([0.1, 0.2, 0.8, 0.9])) == 0.5             # 0,5 suffit déjà : on le garde
 
 
 def test_demo_identique_a_predire():
