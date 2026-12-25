@@ -153,8 +153,8 @@ Projet-Detection-d-anomalies-cardiaques-partir-de-signaux-PCG/
 │   ├── main.tex
 │   ├── references.bib
 │   ├── IEEE_Article_PCG_Rania_Steve_Adrien.pdf
-│   ├── figures/                         # 8 figures de l'article
-│   └── apercu/                          # Aperçus PNG des 12 pages (page_01.png .. page_12.png)
+│   ├── figures/                         # 5 figures de l'article
+│   └── apercu/                          # Aperçus PNG des 11 pages (page_01.png .. page_11.png)
 │
 ├── docs/                                # Documents du projet
 │   ├── ablation.md
@@ -588,7 +588,6 @@ Sources LaTeX : [`article/main.tex`](article/main.tex) et [`article/references.b
   </tr>
   <tr>
     <td align="center"><img src="article/apercu/page_11.png" alt="Page 11" width="420"/><br/><sub>Page 11</sub></td>
-    <td align="center"><img src="article/apercu/page_12.png" alt="Page 12" width="420"/><br/><sub>Page 12</sub></td>
   </tr>
 </table>
 
