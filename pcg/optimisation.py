@@ -11,7 +11,7 @@ Recharge les 18 modèles LODO (models/comparaison/lodo_<base>_g<graine>.pt, grai
      dès que, après au moins kmin fenêtres, la moyenne courante des probabilités s'écarte de 0,5 d'au moins une marge. Kmin et marge sont
      choisis sur la base de VALIDATION (le moins de fenêtres possible avec au plus 0,01 de MAcc perdu), puis appliqués au test.
      Deux normalisations des MFCC : "complète" (statistiques de l'enregistrement entier, comme à l'entraînement : borne haute, pas
-     déployable en flux) et "causale" (statistiques des seules fenêtres déjà vues : déployable).
+     déployable en flux) et "causale" (statistiques des seules fenêtres déjà vues ; le filtre reste non causal).
 
 Limite : quantification simulée (pas de noyaux entiers) ; les temps sont estimés à partir des mesures de results/profondeur_cout.csv.
 Écrit results/optimisation_quantification.csv, results/optimisation_decision.csv et les figures 15 et 16.

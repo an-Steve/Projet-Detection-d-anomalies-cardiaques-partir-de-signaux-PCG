@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 import torch
 
-from pcg.donnees import BASE, lire, plis
+from pcg.donnees import BASE, RACINE, lire, plis
 from pcg.mfcc import DUREE, FS, decouper, dossier, mfcc
 from pcg.modele import TCResNet8, compter
 from pcg.train import macc, metriques, normaliser_enregistrements, probas
@@ -81,6 +81,16 @@ def test_plis():
             assert len(base(p["val"])) == 1 and base(p["val"]) != {nom[-1]}      # la validation, une autre base entière
             assert not base(p["train"]) & (base(p["val"]) | {nom[-1]})           # ni l'une ni l'autre dans le train
     assert not plis(df)["tout"]["test"] and set(df[df.id.isin(plis(df)["tout"]["val"])].base) == {"a"}
+
+
+def test_doublons(tmp_path):
+    from pcg.doublons import resumer, sommes
+    for nom, contenu in [("training-a/a1", b"x"), ("training-b/b1", b"y"), ("training-b/b2", b"y"), ("validation/a1", b"x")]:
+        f = tmp_path / f"{nom}.wav"
+        f.parent.mkdir(exist_ok=True)
+        f.write_bytes(contenu)
+    r = resumer(sommes(tmp_path))
+    assert (r["fichiers"], r["contenus_distincts"], r["doublons_dans_entrainement"], r["validation_copies_entrainement"]) == (4, 2, 1, 1)
 
 
 def test_normalisation_par_enregistrement():
@@ -219,3 +229,12 @@ def test_demo_identique_a_predire():
         assert not app.exception
         affiche = next(m.value for m in app.metric if m.label == "Probabilité fp32")
         assert affiche == f"{predire(wav):.3f}", wav.name
+
+
+def test_ablation():
+    """Le résumé de l'ablation correspond aux exécutions enregistrées : 8 configurations x 6 bases x 3 graines."""
+    from pcg.ablation import resumer
+    d = pd.read_csv(RACINE / "results" / "ablation_runs.csv")
+    assert len(d) == 144 and not d.duplicated(["config", "base", "graine"]).any()
+    t = pd.read_csv(RACINE / "results" / "ablation_resume.csv")
+    pd.testing.assert_frame_equal(resumer(d).reset_index(drop=True), t, check_dtype=False)

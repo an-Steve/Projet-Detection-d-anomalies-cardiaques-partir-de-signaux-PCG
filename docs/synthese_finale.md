@@ -26,7 +26,7 @@ Résultats en LODO sur 18 exécutions. Les deux premières lignes sont comparée
 
 ![Comparaison des techniques de compression](../results/figures/17_compression_synthese.png)
 
-Nous gardons la quantification `int8` uniforme : elle ne fait rien perdre de mesurable. TC-ResNet6 fait aussi bien que TC-ResNet8 avec moins de la moitié des paramètres, donc c'est une alternative si la mémoire est plus limitée. Le gain de la distillation sur TC-ResNet4 n'est pas significatif (p = 0,094).
+Nous gardons la quantification `int8` uniforme : elle ne fait rien perdre de mesurable. TC-ResNet8 est le modèle principal : sa largeur avait été choisie avant l'étude de profondeur. À titre de comparaison, TC-ResNet6 obtient 0,641 avec 57 % de paramètres en moins. Le gain de la distillation sur TC-ResNet4 n'est pas significatif (p = 0,094).
 
 L'élagage n'est pas retenu. À 30 %, le MAcc est conservé, mais on ne gagne que 3 Ko une fois le fichier compressé. À 50 % et 70 %, le MAcc tombe à 0,611 et 0,538. Retirer 30 % des filtres réduit les MACs de 25,7 %, mais le MAcc tombe à 0,546. Sans réentraînement, la quantification mixte fait mieux (10,7 Ko, 0,632).
 
@@ -53,7 +53,7 @@ L'AUC reste au-dessus de 0,5 partout, donc le réseau sépare en partie les deux
 
 Un enregistrement prend 41 ms sur PC, dont environ 10 ms de prétraitement (5,05 ms de filtrage pour 20 s de signal, 0,29 ms de MFCC par fenêtre). Le fichier [`models/tcresnet8_int8.pt`](../models/tcresnet8_int8.pt) pèse 34,5 Ko.
 
-Six bases ne suffisent pas pour départager statistiquement les 15 modèles. Le CNN 1D sans raccourcis (0,651, 28 ms), TC-ResNet6 (0,641, 27 ms) et la régression logistique (0,624, 79 paramètres) sont proches pour un coût plus faible. Le GRU (0,624) est près de six fois plus lent avec un lot de 1.
+Six bases ne suffisent pas pour départager statistiquement les 15 modèles. Le CNN 1D sans raccourcis (0,651, 28 ms), TC-ResNet6 (0,641, 27 ms) et la régression logistique (0,624, 79 paramètres) sont proches pour un coût plus faible, mais aucun ne fait nettement mieux que TC-ResNet8 (0,642, 41 ms), que nous gardons comme modèle principal. Le GRU (0,624) est près de six fois plus lent avec un lot de 1.
 
 ## 4. Code C et démonstration
 
@@ -70,7 +70,7 @@ Six bases ne suffisent pas pour départager statistiquement les 15 modèles. Le 
 
 ## 5. Limites et suite
 
-- La largeur de TC-ResNet8 a été choisie en LODO sur les mêmes bases, ce qui l'avantage.
+- La largeur de TC-ResNet8 a été choisie en LODO sur les mêmes bases, ce qui l'avantage. Son avance sur des réseaux plus étroits (0,648 contre 0,626 et 0,639) n'est pas retrouvée quand on refait les essais (0,633 contre 0,637 et 0,636, voir `docs/ablation.md`).
 - Les temps sont ceux d'un PC et varient d'environ 30 %. La quantification est simulée.
 - Le filtre et la normalisation utilisent tout l'enregistrement, donc le modèle ne fonctionne pas en flux.
 - Il n'y a pas d'identifiant patient, et l'étiquette porte sur l'enregistrement entier.

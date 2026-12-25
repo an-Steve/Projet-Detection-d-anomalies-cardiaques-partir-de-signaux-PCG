@@ -122,7 +122,9 @@ def figure(d):
         for k in NOMS:
             ligne = d[d.modele == k].iloc[0]
             ax.scatter(ligne[col], ligne.macc_lodo, s=90, color=COULEURS[k], edgecolor="white", zorder=3)
-            ax.annotate(NOMS[k].split(" (")[0], (ligne[col], ligne.macc_lodo), textcoords="offset points", xytext=(6, 5), fontsize=8.5)
+            dessous = k == "deng"  # Deng et Noman sont presque au même endroit : une étiquette dessous, l'autre dessus
+            ax.annotate(NOMS[k].split(" (")[0], (ligne[col], ligne.macc_lodo), textcoords="offset points",
+                        xytext=(6, -13 if dessous else 5), fontsize=8.5)
         ax.set_xlabel(titre + " : moins = mieux")
         ax.set_xlim(0, d[col].max() * 1.3)
         hasard(ax)

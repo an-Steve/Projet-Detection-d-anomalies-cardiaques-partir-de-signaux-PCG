@@ -138,7 +138,7 @@ def professeur(pli, Xtr):
 
 def entrainer(pli, graine=0, duree=DUREE, sauver=True, reseau="tcresnet8", aug=False, adv=0.0, lr=LR, distiller=False, alpha=0.5, T=2.0):
     """Entraîne et teste sur un pli. Renvoie une ligne de résultats ; sauvegarde les poids et les prédictions.
-    Tous les réseaux passent par exactement les mêmes données, normalisations, poids, optimiseur et arrêt anticipé."""
+    Tous les réseaux passent par les mêmes données, normalisations, poids, optimiseur et arrêt anticipé (pas d'apprentissage : lr, 3e-4 pour Rubin)."""
     if adv > 0 and reseau != "tcresnet8":
         raise ValueError("l'entraînement adversaire n'est prévu que pour tcresnet8")
     torch.manual_seed(graine)
